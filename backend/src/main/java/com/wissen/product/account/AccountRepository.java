@@ -4,6 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -35,6 +36,12 @@ public class AccountRepository {
                 .param("id", id)
                 .query(this::account)
                 .optional();
+    }
+
+    public List<Account> all() {
+        return database.sql(COLUMNS + "ORDER BY lower(name), id")
+                .query(this::account)
+                .list();
     }
 
     public boolean hasManager() {

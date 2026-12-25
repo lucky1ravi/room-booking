@@ -6,8 +6,10 @@ import { App } from "../../App";
 
 /** Answers in order, and remembers the calls. */
 function server(...answers: [number, unknown][]) {
-  const fetch = vi.fn((_path: string, _init?: RequestInit) => {
-    const [status, body] = answers.shift() ?? [500, {}];
+  const fetch = vi.fn((path: string, _init?: RequestInit) => {
+    // The rooms page behind the sign-in asks for its day; that is not what is tested here.
+    const day = { today: "2026-12-25", lastDay: "2027-01-08", now: "10:15", rooms: [] };
+    const [status, body] = path.startsWith("/api/days/") ? [200, day] : (answers.shift() ?? [500, {}]);
     return Promise.resolve(new Response(JSON.stringify(body), { status }));
   });
   vi.stubGlobal("fetch", fetch);

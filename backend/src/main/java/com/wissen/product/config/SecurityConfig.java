@@ -35,9 +35,10 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.spa().csrfTokenRepository(tokens))
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers("/api/sign-in").permitAll()
+                        .requestMatchers("/api/people/**").hasRole("MANAGER")
                         .requestMatchers("/api/**").hasAnyRole("MANAGER", "STAFF")
                         .requestMatchers("/health", "/actuator/health/**").permitAll()
-                        .requestMatchers("/", "/index.html", "/assets/**", "/favicon.svg").permitAll()
+                        .requestMatchers("/", "/people", "/index.html", "/assets/**", "/favicon.svg").permitAll()
                         .anyRequest().denyAll())
                 // Nothing is kept for someone who isn't signed in.
                 .requestCache(cache -> cache.disable())

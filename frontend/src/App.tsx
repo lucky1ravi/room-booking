@@ -1,10 +1,21 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, get, post } from "./api/client";
-import type { Me } from "./api/types";
+import type { Me, Role } from "./api/types";
 import { Layout } from "./components/Layout";
 import { Problem } from "./components/Problem";
+import { NoAccess } from "./features/people/NoAccess";
+import { PeoplePage } from "./features/people/PeoplePage";
+import { RoomsPage } from "./features/rooms/RoomsPage";
 import { SignInPage } from "./features/signin/SignInPage";
+
+/** The screen for the page's address. */
+function Screen({ role }: { role: Role }) {
+  if (window.location.pathname === "/people") {
+    return role === "manager" ? <PeoplePage /> : <NoAccess />;
+  }
+  return <RoomsPage />;
+}
 
 export function App() {
   const queries = useQueryClient();
@@ -51,7 +62,7 @@ export function App() {
   return (
     <Layout me={me.data} onSignOut={signOut}>
       <Problem error={signOutProblem} />
-      <h1 className="text-2xl font-semibold">Rooms</h1>
+      <Screen role={me.data.role} />
     </Layout>
   );
 }
