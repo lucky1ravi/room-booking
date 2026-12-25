@@ -1,0 +1,100 @@
+import type { Booking, Room } from "../../api/types";
+import { Button } from "../../components/Button";
+import { clockTime, minutes } from "./days";
+
+/** Rooms are booked between 08:00 and 20:00, in minutes after midnight. */
+export const OPENS = 8 * 60;
+export const CLOSES = 20 * 60;
+
+/** The free times between the bookings, which come earliest first. */
+function freeTimes(bookings: Booking[]) {
+  const free: { start: number; end: number }[] = [];
+  let from = OPENS;
+  for (const booking of bookings) {
+    if (minutes(booking.start) > from) {
+      free.push({ start: from, end: minutes(booking.start) });
+    }
+    from = Math.max(from, minutes(booking.end));
+  }
+  if (from < CLOSES) {
+    free.push({ start: from, end: CLOSES });
+  }
+  return free;
+}
+
+/** Where a time sits on the room's bar, in percent. */
+const share = (time: number) => ((time - OPENS) / (CLOSES - OPENS)) * 100;
+
+export function RoomCard({ room, onBook }: { room: Room; onBook: () => void }) {
+  const free = freeTimes(room.bookings);
+  const rows = [
+    ...room.bookings.map((booking) => ({
+      start: minutes(booking.start),
+      row: (
+        <li key={booking.id} className="flex flex-wrap gap-x-4 border-t border-line py-2">
+          <span className="w-full font-semibold md:w-28">
+            {booking.start}–{booking.end}
+          </span>
+          <span className="min-w-0 flex-1 wrap-anywhere">
+            <strong>{booking.title}</strong>
+            <br />
+            <span className="text-sm text-soft">
+              Booked by {booking.bookedBy}
+              {booking.mine && " (you)"}
+            </span>
+          </span>
+        </li>
+      ),
+    })),
+    ...free.map((time) => ({
+      start: time.start,
+      row: (
+        <li key={`free-${time.start}`} className="flex flex-wrap gap-x-4 border-t border-line py-2 text-brand">
+          <span className="w-full font-semibold md:w-28">
+            {clockTime(time.start)}–{clockTime(time.end)}
+          </span>
+          <span>Free</span>
+        </li>
+      ),
+    })),
+  ].sort((a, b) => a.start - b.start);
+  return (
+    <section aria-label={room.name} className="mt-4 rounded-md border border-line bg-white p-4">
+      {/* A long name without spaces breaks, also in the button. */}
+      <div className="flex flex-wrap items-center justify-between gap-2 wrap-anywhere">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold">{room.name}</h2>
+          <p className="text-sm text-soft">
+            For {room.size} {room.size === 1 ? "person" : "people"}
+          </p>
+        </div>
+        {free.length > 0 ? (
+          <Button type="button" onClick={onBook}>
+            Book {room.name}
+          </Button>
+        ) : (
+          <span className="rounded bg-tint px-2 text-sm font-semibold text-danger">No free time left</span>
+        )}
+      </div>
+      <div aria-hidden="true" className="relative mt-3 h-4 overflow-hidden rounded border border-brand/30 bg-tint">
+        {room.bookings.map((booking) => (
+          <i
+            key={booking.id}
+            className="absolute inset-y-0 border-r-2 border-white bg-brand"
+            style={{
+              left: `${share(minutes(booking.start))}%`,
+              width: `${share(minutes(booking.end)) - share(minutes(booking.start))}%`,
+            }}
+          />
+        ))}
+      </div>
+      <div aria-hidden="true" className="flex justify-between text-sm text-soft">
+        <span>08:00</span>
+        <span>12:00</span>
+        <span>16:00</span>
+        <span>20:00</span>
+      </div>
+      <ul className="mt-2">{rows.map((row) => row.row)}</ul>
+    </section>
+  );
+}

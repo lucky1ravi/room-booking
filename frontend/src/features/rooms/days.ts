@@ -21,3 +21,14 @@ export function daysFrom(first: string, last: string): string[] {
   }
   return days;
 }
+
+/** "09:30" as minutes after midnight. */
+export function minutes(time: string): number {
+  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+}
+
+/** 570 as "09:30". */
+export function clockTime(total: number): string {
+  const two = (part: number) => String(part).padStart(2, "0");
+  return `${two(Math.floor(total / 60))}:${two(total % 60)}`;
+}

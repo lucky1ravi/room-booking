@@ -2,6 +2,7 @@ package com.wissen.product.account;
 
 import com.wissen.product.auth.SignedInUser;
 import com.wissen.product.web.AppException;
+import com.wissen.product.web.Input;
 import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
@@ -42,8 +43,8 @@ class PeopleController {
     /** A new account is always a staff account. */
     @PostMapping("/api/people")
     Person add(@RequestBody NewPerson wanted, @AuthenticationPrincipal SignedInUser manager) {
-        String name = text(wanted.name(), "name", LONGEST_NAME);
-        String email = text(wanted.email() == null ? null : wanted.email().toLowerCase(Locale.ROOT),
+        String name = Input.text(wanted.name(), "name", LONGEST_NAME);
+        String email = Input.text(wanted.email() == null ? null : wanted.email().toLowerCase(Locale.ROOT),
                 "email address", LONGEST_EMAIL);
         PasswordRules.check(wanted.password());
         long id;
@@ -54,19 +55,6 @@ class PeopleController {
         }
         log.info("Account {} was added by account {}", id, manager.id());
         return new Person(id, name, email, Role.STAFF.value(), true);
-    }
-
-    private static String text(String given, String what, int longest) {
-        String text = given == null ? "" : given.strip();
-        // The database can't take a zero byte.
-        if (text.isEmpty() || text.indexOf('\0') >= 0) {
-            throw new AppException(HttpStatus.BAD_REQUEST, "Enter the " + what + ".");
-        }
-        if (text.codePointCount(0, text.length()) > longest) {
-            throw new AppException(HttpStatus.BAD_REQUEST,
-                    "The " + what + " can have at most " + longest + " characters.");
-        }
-        return text;
     }
 
     private static Person person(Account account) {
