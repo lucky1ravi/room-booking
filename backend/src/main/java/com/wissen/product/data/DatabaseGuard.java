@@ -8,8 +8,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * Stops the app when its database login could see every company's rows, for example
- * because someone gave it the owner's login.
+ * Stops the app when its database login could do more than it should, such as delete
+ * bookings, for example because someone gave it the owner's login.
  */
 @Component
 @Order(1)
@@ -23,15 +23,14 @@ public class DatabaseGuard implements ApplicationRunner {
         boolean tooStrong = database.sql("""
                         SELECT rolsuper OR rolbypassrls OR EXISTS (
                                  SELECT 1 FROM pg_tables
-                                 WHERE tablename = 'users' AND tableowner = current_user)
+                                 WHERE tablename IN ('users', 'app_user') AND tableowner = current_user)
                         FROM pg_roles WHERE rolname = current_user
                         """)
                 .query(Boolean.class)
                 .single();
         if (tooStrong) {
             throw new IllegalStateException(
-                    "DB_APP_USER must not be a superuser or own the tables. "
-                            + "Companies would not be kept apart.");
+                    "DB_APP_USER must not be a superuser or own the tables.");
         }
     }
 }

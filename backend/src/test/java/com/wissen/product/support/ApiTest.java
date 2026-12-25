@@ -1,9 +1,8 @@
 package com.wissen.product.support;
 
+import com.wissen.product.account.Account;
 import com.wissen.product.account.AccountRepository;
 import com.wissen.product.account.Role;
-import com.wissen.product.auth.SignedInUser;
-import com.wissen.product.data.CompanyScope;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,20 +10,15 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
  * The whole app against a real PostgreSQL that the tests start themselves. It needs no
@@ -35,12 +29,11 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 public abstract class ApiTest {
 
     protected static final String PASSWORD = "a long test password";
+    protected static final String MANAGER_EMAIL = "manager@example.com";
     private static final EmbeddedPostgres DATABASE = start();
 
     @Autowired
     protected MockMvc api;
-    @Autowired
-    protected CompanyScope scope;
     @Autowired
     protected AccountRepository accounts;
     @Autowired
@@ -55,35 +48,15 @@ public abstract class ApiTest {
         settings.add("spring.datasource.password", () -> "only-for-tests");
         settings.add("spring.flyway.user", () -> "postgres");
         settings.add("spring.flyway.password", () -> "postgres");
-        settings.add("product.secret-key", () -> "dGVzdC1vbmx5LWtleS10aGlydHktdHdvLWJ5dGVzISE=");
+        settings.add("product.first-admin-email", () -> MANAGER_EMAIL);
+        settings.add("product.first-admin-password", () -> PASSWORD);
     }
 
-    /** A new company with one admin who has a set password. */
-    protected SignedInUser company(String name) {
-        UUID company = UUID.randomUUID();
-        scope.run(company, () -> database.sql("INSERT INTO companies (id, name) VALUES (:id, :name)")
-                .param("id", company)
-                .param("name", name)
-                .update());
-        return user(company, Role.ADMIN);
-    }
-
-    protected SignedInUser user(UUID company, Role role) {
-        UUID id = UUID.randomUUID();
-        String email = role.name().toLowerCase() + "-" + id + "@example.com";
-        scope.run(company, () -> accounts.add(id, company, email, role.name(), role,
-                passwords.encode(PASSWORD)));
-        return new SignedInUser(id, company, role, 0);
-    }
-
-    protected String email(SignedInUser user) {
-        return scope.call(user.companyId(), () -> accounts.byId(user.id()).orElseThrow().email());
-    }
-
-    protected static RequestPostProcessor as(SignedInUser user) {
-        return SecurityMockMvcRequestPostProcessors.authentication(
-                UsernamePasswordAuthenticationToken.authenticated(user, null,
-                        List.of(new SimpleGrantedAuthority("ROLE_" + user.role().name()))));
+    /** A new account with its own email address and the test password. */
+    protected Account person(Role role) {
+        long id = accounts.add("Test " + role.value(), UUID.randomUUID() + "@example.com", role,
+                passwords.encode(PASSWORD));
+        return accounts.byId(id).orElseThrow();
     }
 
     protected static int databasePort() {

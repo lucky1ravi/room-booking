@@ -1,88 +1,57 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { get } from "../../api/client";
-import type { NextStep, SignedIn, SignInOptions } from "../../api/types";
-import { CodeSetup } from "./CodeSetup";
-import { CodeStep } from "./CodeStep";
-import { ForgotStep } from "./ForgotStep";
-import { NewPasswordStep } from "./NewPasswordStep";
-import { PasswordStep } from "./PasswordStep";
-import { RecoveryCodes } from "./RecoveryCodes";
-import { RecoveryStep } from "./RecoveryStep";
+import { useMutation } from "@tanstack/react-query";
+import type { FormEvent } from "react";
+import { postForm } from "../../api/client";
+import { Brand } from "../../components/Brand";
+import { Button } from "../../components/Button";
+import { Field } from "../../components/Field";
+import { Problem } from "../../components/Problem";
 
-type Step = NextStep | "PASSWORD" | "RECOVERY" | "FORGOT";
+interface Props {
+  signedOut: boolean;
+  onDone: () => void;
+}
 
-export function SignInPage({ onDone }: { onDone: () => void }) {
-  const options = useQuery({
-    queryKey: ["sign-in-options"],
-    queryFn: () => get<SignInOptions>("/api/sign-in/options"),
-    retry: false,
-    staleTime: Infinity,
-    gcTime: 0,
+export function SignInPage({ signedOut, onDone }: Props) {
+  const signIn = useMutation({
+    mutationFn: (form: URLSearchParams) => postForm("/api/sign-in", form),
+    onSuccess: onDone,
   });
-  const [chosen, setStep] = useState<Step | null>(null);
-  // Back from the company's login, the next step is already waiting.
-  const step: Step = chosen ?? options.data?.next ?? "PASSWORD";
-  const companyRefused = window.location.hash === "#signin-failed";
-  const [codes, setCodes] = useState<string[]>([]);
-  const signedIn = (answer: SignedIn) => {
-    if (answer.recoveryCodes.length > 0) {
-      setCodes(answer.recoveryCodes);
-    } else {
-      onDone();
-    }
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    signIn.mutate(
+      new URLSearchParams({
+        email: String(form.get("email")),
+        password: String(form.get("password")),
+      }),
+    );
   };
   return (
-    <main className="mx-auto mt-16 max-w-sm space-y-6 rounded border border-line bg-white p-8">
-      <h1 className="text-2xl font-semibold">Sign in</h1>
-      {codes.length > 0 ? (
-        <RecoveryCodes codes={codes} onDone={onDone} />
-      ) : (
-        <>
-          {step === "PASSWORD" && (
-            <>
-              {companyRefused && (
-                <p role="alert" className="text-danger">
-                  Your company sign-in didn't work. Ask an admin to add you.
-                </p>
-              )}
-              <PasswordStep onNext={setStep} />
-              {options.data?.passwordReset && (
-                <button type="button" className="underline" onClick={() => setStep("FORGOT")}>
-                  Forgot your password?
-                </button>
-              )}
-              {options.data?.companySignIn && (
-                <a className="block underline" href="/oauth2/authorization/company">
-                  Sign in with your company account
-                </a>
-              )}
-            </>
-          )}
-          {step === "FORGOT" && (
-            <>
-              <ForgotStep />
-              <button type="button" className="underline" onClick={() => setStep("PASSWORD")}>
-                Back to sign in
-              </button>
-            </>
-          )}
-          {step === "NEW_PASSWORD" && <NewPasswordStep onNext={setStep} />}
-          {step === "SET_UP_CODE" && <CodeSetup />}
-          {(step === "SET_UP_CODE" || step === "CODE") && <CodeStep onDone={signedIn} />}
-          {step === "CODE" && (
-            <button type="button" className="underline" onClick={() => setStep("RECOVERY")}>
-              I don't have my phone
-            </button>
-          )}
-          {step === "RECOVERY" && (
-            <>
-              <RecoveryStep onNext={setStep} />
-              <p className="text-sm text-soft">No codes either? Ask an admin to reset your sign-in.</p>
-            </>
-          )}
-        </>
-      )}
+    <main className="mx-auto mt-10 max-w-sm px-4">
+      <Brand />
+      <form onSubmit={submit} className="mt-4 grid gap-3 rounded-md border border-line bg-white p-4">
+        <h1 className="text-2xl font-semibold">Sign in</h1>
+        {signedOut && signIn.isIdle && (
+          <p role="status" className="rounded-md border border-brand/40 bg-tint px-3 py-2">
+            You are signed out.
+          </p>
+        )}
+        <Problem error={signIn.error} />
+        <Field label="Email" name="email" type="email" autoComplete="username" required />
+        <Field
+          label="Password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+        />
+        <Button type="submit" disabled={signIn.isPending}>
+          Sign in
+        </Button>
+      </form>
+      <p className="mt-3 text-sm text-soft">
+        No account yet? The office manager adds you and gives you your first password.
+      </p>
     </main>
   );
 }

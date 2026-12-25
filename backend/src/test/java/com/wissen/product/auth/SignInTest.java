@@ -9,182 +9,231 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.wissen.product.account.Account;
+import com.wissen.product.account.PasswordRules;
+import com.wissen.product.account.Role;
 import com.wissen.product.support.ApiTest;
-import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 class SignInTest extends ApiTest {
 
-    private static final String NEW_PASSWORD = "my own longer password";
+    private static final AtomicInteger CHECKS = new AtomicInteger();
 
-    private ResultActions send(MockHttpSession session, String path, String body) throws Exception {
-        return api.perform(post(path).session(session).with(csrf())
-                .contentType(MediaType.APPLICATION_JSON).content(body));
-    }
+    private static final List<String> CHECKED = new CopyOnWriteArrayList<>();
 
-    private ResultActions password(MockHttpSession session, String email, String password) throws Exception {
-        return send(session, "/api/sign-in",
-                "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password));
-    }
+    @TestConfiguration
+    static class CountedChecks {
+        @Bean
+        @Primary
+        PasswordEncoder counted() {
+            PasswordEncoder real = new BCryptPasswordEncoder(12);
+            return new PasswordEncoder() {
+                @Override
+                public String encode(CharSequence password) {
+                    return real.encode(password);
+                }
 
-    private static String currentCode(String secret) {
-        return Totp.code(secret, Instant.now().getEpochSecond() / 30);
-    }
-
-    @Test
-    void theFirstSignInAsksForANewPasswordAndASecondFactor() throws Exception {
-        SignedInUser admin = company("First");
-        MockHttpSession start = new MockHttpSession();
-        var first = password(start, email(admin), PASSWORD)
-                .andExpect(jsonPath("$.next").value("NEW_PASSWORD"))
-                .andReturn();
-        MockHttpSession session = (MockHttpSession) first.getRequest().getSession(false);
-
-        api.perform(get("/api/me").session(session)).andExpect(status().isUnauthorized());
-        send(session, "/api/sign-in/new-password", "{\"password\":\"short\"}")
-                .andExpect(status().isBadRequest());
-        send(session, "/api/sign-in/new-password", "{\"password\":\"" + NEW_PASSWORD + "\"}")
-                .andExpect(jsonPath("$.next").value("SET_UP_CODE"));
-        String setup = api.perform(get("/api/sign-in/code-setup").session(session))
-                .andReturn().getResponse().getContentAsString();
-        String secret = JsonPath.read(setup, "$.secret");
-        send(session, "/api/sign-in/code", "{\"code\":\"" + currentCode(secret) + "\"}")
-                .andExpect(status().isOk());
-
-        api.perform(get("/api/me").session(session))
-                .andExpect(jsonPath("$.role").value("ADMIN"));
-        // The secret is locked in the database.
-        String stored = scope.call(admin.companyId(),
-                () -> accounts.byId(admin.id()).orElseThrow().secondFactorSecret());
-        assertThat(stored).isNotBlank().doesNotContain(secret);
-        // The same code can't be used again.
-        MockHttpSession again = (MockHttpSession) password(new MockHttpSession(), email(admin), NEW_PASSWORD)
-                .andExpect(jsonPath("$.next").value("CODE"))
-                .andReturn().getRequest().getSession(false);
-        send(again, "/api/sign-in/code", "{\"code\":\"" + currentCode(secret) + "\"}")
-                .andExpect(status().isUnauthorized());
-    }
-
-    /** Sets up a new admin's phone, and returns the recovery codes shown once. */
-    private List<String> setUpPhone(String address) throws Exception {
-        MockHttpSession session = (MockHttpSession) password(new MockHttpSession(), address, PASSWORD)
-                .andReturn().getRequest().getSession(false);
-        send(session, "/api/sign-in/new-password", "{\"password\":\"" + NEW_PASSWORD + "\"}")
-                .andExpect(status().isOk());
-        String setup = api.perform(get("/api/sign-in/code-setup").session(session))
-                .andReturn().getResponse().getContentAsString();
-        String signedIn = send(session, "/api/sign-in/code",
-                "{\"code\":\"" + currentCode(JsonPath.read(setup, "$.secret")) + "\"}")
-                .andReturn().getResponse().getContentAsString();
-        return JsonPath.read(signedIn, "$.recoveryCodes");
-    }
-
-    private MockHttpSession atTheCodeStep(String address) throws Exception {
-        return (MockHttpSession) password(new MockHttpSession(), address, NEW_PASSWORD)
-                .andExpect(jsonPath("$.next").value("CODE"))
-                .andReturn().getRequest().getSession(false);
-    }
-
-    private ResultActions recover(MockHttpSession session, String code) throws Exception {
-        return send(session, "/api/sign-in/recovery", "{\"code\":\"" + code + "\"}");
-    }
-
-    @Test
-    void aRecoveryCodeWorksOnceAndLeadsToANewPhone() throws Exception {
-        SignedInUser admin = company("Lost phone");
-        String address = email(admin);
-        List<String> codes = setUpPhone(address);
-        assertThat(codes).hasSize(10).doesNotHaveDuplicates();
-        // Only hashes are kept.
-        List<String> stored = scope.call(admin.companyId(), () -> database
-                .sql("SELECT code_hash FROM recovery_codes WHERE user_id = :user")
-                .param("user", admin.id())
-                .query(String.class)
-                .list());
-        assertThat(stored).hasSize(10).doesNotContainAnyElementsOf(codes);
-
-        MockHttpSession session = atTheCodeStep(address);
-        recover(session, codes.getFirst().toLowerCase().replace("-", " "))
-                .andExpect(jsonPath("$.next").value("SET_UP_CODE"));
-        // Not signed in yet: the new phone comes first.
-        api.perform(get("/api/me").session(session)).andExpect(status().isUnauthorized());
-        String setup = api.perform(get("/api/sign-in/code-setup").session(session))
-                .andReturn().getResponse().getContentAsString();
-        send(session, "/api/sign-in/code",
-                "{\"code\":\"" + currentCode(JsonPath.read(setup, "$.secret")) + "\"}")
-                .andExpect(jsonPath("$.recoveryCodes.length()").value(10));
-        api.perform(get("/api/me").session(session)).andExpect(status().isOk());
-
-        // The used code and the other old ones are worth nothing now.
-        recover(atTheCodeStep(address), codes.getFirst()).andExpect(status().isUnauthorized());
-        recover(atTheCodeStep(address), codes.get(1)).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void wrongRecoveryCodesLockTheAccountToo() throws Exception {
-        SignedInUser admin = company("Guessing");
-        String address = email(admin);
-        List<String> codes = setUpPhone(address);
-        MockHttpSession session = atTheCodeStep(address);
-        for (int attempt = 0; attempt < 5; attempt++) {
-            recover(session, "AAAA-AAAA-AAAA-AAAA").andExpect(status().isUnauthorized());
+                @Override
+                public boolean matches(CharSequence password, String hash) {
+                    CHECKS.incrementAndGet();
+                    CHECKED.add(password.toString());
+                    return real.matches(password, hash);
+                }
+            };
         }
-        recover(session, codes.getFirst()).andExpect(status().isUnauthorized());
     }
 
-    @Test
-    void aPasswordAloneCanNotUseARecoveryCodeOrANewPhoneOnASetUpAccount() throws Exception {
-        SignedInUser admin = company("Skipping");
-        String address = email(admin);
-        setUpPhone(address);
-        MockHttpSession session = atTheCodeStep(address);
-        api.perform(get("/api/sign-in/code-setup").session(session)).andExpect(status().isUnauthorized());
-        recover(new MockHttpSession(), "AAAA-AAAA-AAAA-AAAA").andExpect(status().isUnauthorized());
+    /** Each test calls from an address of its own, so that the limit counts it alone. */
+    private final String caller = UUID.randomUUID().toString();
+
+    private static MockHttpServletRequestBuilder signIn(String email, String password, String forwarded) {
+        return post("/api/sign-in").with(csrf())
+                .header("X-Forwarded-For", forwarded)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("email", email)
+                .param("password", password);
     }
 
-    @Test
-    void thePasswordAloneSignsNobodyIn() throws Exception {
-        SignedInUser admin = company("Half");
-        MockHttpSession session = (MockHttpSession) password(new MockHttpSession(), email(admin), PASSWORD)
+    private ResultActions send(String email, String password) throws Exception {
+        return api.perform(signIn(email, password, caller));
+    }
+
+    private MockHttpSession signedIn(String email) throws Exception {
+        return (MockHttpSession) send(email, PASSWORD)
+                .andExpect(status().isOk())
                 .andReturn().getRequest().getSession(false);
-        api.perform(get("/api/team").session(session)).andExpect(status().isUnauthorized());
-        // The steps can't be skipped either.
-        send(session, "/api/sign-in/code", "{\"code\":\"000000\"}").andExpect(status().isUnauthorized());
+    }
+
+    private String refusal(String email, String password) throws Exception {
+        var answer = send(email, password).andExpect(status().isUnauthorized()).andReturn();
+        // No session before a successful sign-in.
+        assertThat(answer.getRequest().getSession(false)).isNull();
+        return JsonPath.read(answer.getResponse().getContentAsString(), "$.detail");
+    }
+
+    @Test
+    void theFirstManagerSignsInAndOut() throws Exception {
+        MockHttpSession session = signedIn(" Manager@Example.com ");
+        api.perform(get("/api/me").session(session))
+                .andExpect(jsonPath("$.name").value("Office manager"))
+                .andExpect(jsonPath("$.role").value("manager"));
+
+        api.perform(post("/api/sign-out").session(session).with(csrf())).andExpect(status().isOk());
+
+        assertThat(session.isInvalid()).isTrue();
+        api.perform(get("/api/me")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void signingInGivesANewSessionNumber() throws Exception {
+        MockHttpSession planted = new MockHttpSession();
+        String before = planted.getId();
+
+        api.perform(signIn(person(Role.STAFF).email(), PASSWORD, caller).session(planted))
+                .andExpect(status().isOk());
+
+        assertThat(planted.getId()).isNotEqualTo(before);
     }
 
     @Test
     void fiveWrongPasswordsLockTheAccountAndTellNothing() throws Exception {
-        SignedInUser admin = company("Locked");
-        String address = email(admin);
+        Account person = person(Role.STAFF);
         for (int attempt = 0; attempt < 5; attempt++) {
-            password(new MockHttpSession(), address, "a wrong password").andExpect(status().isUnauthorized());
+            refusal(person.email(), "a wrong password");
         }
-        String locked = password(new MockHttpSession(), address, PASSWORD)
-                .andExpect(status().isUnauthorized())
-                .andReturn().getResponse().getContentAsString();
-        String unknown = password(new MockHttpSession(), "nobody@example.com", PASSWORD)
-                .andExpect(status().isUnauthorized())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(JsonPath.<String>read(locked, "$.detail"))
-                .isEqualTo(JsonPath.<String>read(unknown, "$.detail"));
+
+        assertThat(refusal(person.email(), PASSWORD))
+                .isEqualTo(refusal("nobody@example.com", PASSWORD))
+                .isEqualTo("Email or password is wrong");
+    }
+
+    @Test
+    void aSuccessfulSignInStartsTheCountAgain() throws Exception {
+        Account person = person(Role.STAFF);
+        for (int attempt = 0; attempt < 4; attempt++) {
+            refusal(person.email(), "a wrong password");
+        }
+
+        signedIn(person.email());
+
+        assertThat(accounts.byId(person.id()).orElseThrow().failedSignIns()).isZero();
+    }
+
+    @Test
+    void everyTryRunsExactlyOnePasswordCheck() throws Exception {
+        Account locked = person(Role.STAFF);
+        database.sql("UPDATE app_user SET locked_until = now() + interval '1 hour' WHERE id = :id")
+                .param("id", locked.id())
+                .update();
+        Account off = person(Role.STAFF);
+        switchOff(off);
+        String[][] tries = {
+                {locked.email(), PASSWORD},
+                {off.email(), PASSWORD},
+                {"nobody@example.com", PASSWORD},
+                {"nobody\0@example.com", PASSWORD},
+                {person(Role.STAFF).email(), "x".repeat(73)},
+                {"", ""},
+        };
+        for (String[] attempt : tries) {
+            CHECKS.set(0);
+            refusal(attempt[0], attempt[1]);
+            assertThat(CHECKS).hasValue(1);
+        }
+    }
+
+    /** The encoder answers an empty password at once, and BCrypt takes at most 72 bytes. */
+    @Test
+    void anEmptyOrTooLongPasswordIsStillHashedAndRefused() throws Exception {
+        Account person = person(Role.STAFF);
+        for (String password : new String[] {"", "x".repeat(73), "é".repeat(37)}) {
+            for (String email : new String[] {person.email(), "nobody@example.com"}) {
+                CHECKED.clear();
+                refusal(email, password);
+                assertThat(CHECKED).singleElement().satisfies(checked -> {
+                    assertThat(checked).isNotEmpty();
+                    assertThat(PasswordRules.fits(checked)).isTrue();
+                });
+            }
+        }
+    }
+
+    @Test
+    void aNewPasswordOrSwitchingOffEndsTheSession() throws Exception {
+        Account first = person(Role.STAFF);
+        Account second = person(Role.STAFF);
+        MockHttpSession firstSession = signedIn(first.email());
+        MockHttpSession secondSession = signedIn(second.email());
+
+        database.sql("UPDATE app_user SET password_version = password_version + 1 WHERE id = :id")
+                .param("id", first.id())
+                .update();
+        switchOff(second);
+
+        api.perform(get("/api/me").session(firstSession)).andExpect(status().isUnauthorized());
+        api.perform(get("/api/me").session(secondSession)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void the31stTryInAMinuteIsRefusedWithoutAPasswordCheck() throws Exception {
+        Account person = person(Role.STAFF);
+        String viaCloudFront = caller + ", 10.0.0.1";
+        for (int attempt = 0; attempt < 30; attempt++) {
+            api.perform(signIn("nobody@example.com", PASSWORD, viaCloudFront))
+                    .andExpect(status().isUnauthorized());
+        }
+        CHECKS.set(0);
+
+        // A made-up entry in front, and another CloudFront server, change nothing.
+        api.perform(signIn(person.email(), PASSWORD, "made-up, " + caller + ", 10.0.0.2"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.detail").value("Too many tries. Wait a minute."));
+
+        assertThat(CHECKS).hasValue(0);
+        api.perform(signIn(person.email(), PASSWORD, "another-" + caller + ", 10.0.0.1"))
+                .andExpect(status().isOk());
     }
 
     @Test
     void aRequestFromAnotherSiteIsRefused() throws Exception {
-        api.perform(post("/api/sign-in").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        api.perform(post("/api/sign-in").contentType(MediaType.APPLICATION_FORM_URLENCODED))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    void thePageRulesAreSent() throws Exception {
-        api.perform(get("/api/me"))
+    void thePageRulesAreSentAndNothingIsKeptByTheBrowser() throws Exception {
+        api.perform(get("/api/me").secure(false))
                 .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Cache-Control", "no-cache, no-store, max-age=0, must-revalidate"))
                 .andExpect(header().string("X-Frame-Options", "DENY"))
                 .andExpect(header().exists("Content-Security-Policy"))
+                .andExpect(header().exists("Strict-Transport-Security"))
                 .andExpect(header().string("Referrer-Policy", "no-referrer"));
+    }
+
+    @Test
+    void healthSaysOnlyThatTheAppRuns() throws Exception {
+        api.perform(get("/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
+        api.perform(get("/actuator/health")).andExpect(status().isOk());
+        api.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+    }
+
+    private void switchOff(Account person) {
+        database.sql("UPDATE app_user SET switched_off_at = now() WHERE id = :id")
+                .param("id", person.id())
+                .update();
     }
 }

@@ -16,8 +16,18 @@ function antiForgeryToken(): string {
 }
 
 async function call(path: string, init: RequestInit): Promise<unknown> {
-  const response = await fetch(path, { credentials: "same-origin", ...init });
-  const text = await response.text();
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(path, {
+      credentials: "same-origin",
+      signal: AbortSignal.timeout(10_000),
+      ...init,
+    });
+    text = await response.text();
+  } catch {
+    throw new ApiError(0, "The connection was lost. Try again.");
+  }
   const body: unknown = text ? JSON.parse(text) : null;
   if (!response.ok) {
     const detail = (body as { detail?: string } | null)?.detail;
@@ -39,4 +49,13 @@ export async function post<T>(path: string, data?: unknown): Promise<T> {
     },
     body: data === undefined ? undefined : JSON.stringify(data),
   })) as T;
+}
+
+/** The sign-in call takes a form, not JSON. */
+export async function postForm(path: string, form: URLSearchParams): Promise<void> {
+  await call(path, {
+    method: "POST",
+    headers: { "X-XSRF-TOKEN": antiForgeryToken() },
+    body: form,
+  });
 }
