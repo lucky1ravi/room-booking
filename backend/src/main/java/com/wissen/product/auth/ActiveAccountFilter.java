@@ -1,7 +1,5 @@
 package com.wissen.product.auth;
 
-import com.wissen.product.account.AccountRepository;
-import com.wissen.product.data.CompanyScope;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,13 +12,12 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Ends a session at once when the account was switched off, reset, or given another role. */
+/** Ends a session at once when the account was switched off, or given a new password or role. */
 @Component
 @RequiredArgsConstructor
 public class ActiveAccountFilter extends OncePerRequestFilter {
 
-    private final CompanyScope scope;
-    private final AccountRepository accounts;
+    private final SignInService signIn;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -37,9 +34,9 @@ public class ActiveAccountFilter extends OncePerRequestFilter {
     }
 
     private boolean stillValid(SignedInUser user) {
-        return scope.call(user.companyId(), () -> accounts.byId(user.id())
-                .filter(account -> account.active() && account.role() == user.role()
-                        && account.signInResets() == user.signInResets())
-                .isPresent());
+        return signIn.current(user.id())
+                .filter(account -> account.role() == user.role()
+                        && account.passwordVersion() == user.passwordVersion())
+                .isPresent();
     }
 }

@@ -1,101 +1,95 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-import { SignInPage } from "./SignInPage";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "../../App";
 
-const PASSWORD_ONLY = { passwordReset: false, companySignIn: false, next: null };
-
-/** Answers in order. What the sign-in screen offers is asked for apart from these. */
+/** Answers in order, and remembers the calls. */
 function server(...answers: [number, unknown][]) {
-  serverOffering(PASSWORD_ONLY, ...answers);
-}
-
-function serverOffering(offered: object, ...answers: [number, unknown][]) {
-  const waiting = [...answers];
-  const fetch = vi.fn((path: string) => {
-    const [status, body] =
-      path === "/api/sign-in/options" ? [200, offered] : (waiting.shift() ?? [500, {}]);
-    return Promise.resolve(new Response(status === 204 ? null : JSON.stringify(body), { status }));
+  const fetch = vi.fn((_path: string, _init?: RequestInit) => {
+    const [status, body] = answers.shift() ?? [500, {}];
+    return Promise.resolve(new Response(JSON.stringify(body), { status }));
   });
   vi.stubGlobal("fetch", fetch);
+  return fetch;
 }
 
-function show(onDone: () => void = () => {}) {
+function open() {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SignInPage onDone={onDone} />
+      <App />
     </QueryClientProvider>,
   );
-  return userEvent.setup();
 }
 
-async function signIn(onDone: () => void = () => {}) {
-  const user = show(onDone);
-  await user.type(screen.getByLabelText("Email"), "asha@example.com");
+async function signIn() {
+  open();
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Email"), "asha@example.com");
   await user.type(screen.getByLabelText("Password"), "a long test password");
-  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
   return user;
 }
 
+const ME = { name: "Asha Rao", role: "manager" };
+
 describe("signing in", () => {
-  it("asks for the code after the password", async () => {
-    server([200, { next: "CODE" }]);
-    await signIn();
-    expect(await screen.findByLabelText("Six-digit code from your app")).toBeDefined();
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/");
   });
 
-  it("leads from a recovery code to setting up the new phone", async () => {
-    server(
-      [200, { next: "CODE" }],
-      [200, { next: "SET_UP_CODE" }],
-      [200, { secret: "ABC234", address: "otpauth://totp/x?secret=ABC234" }],
+  it("sends a form and then shows the signed-in page", async () => {
+    const fetch = server([401, {}], [200, null], [200, ME]);
+    await signIn();
+    expect(await screen.findByText("Asha Rao (office manager)")).toBeDefined();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeDefined();
+    expect(String(fetch.mock.calls[1]?.[1]?.body)).toBe(
+      "email=asha%40example.com&password=a+long+test+password",
     );
-    const user = await signIn();
-    await user.click(await screen.findByRole("button", { name: "I don't have my phone" }));
-    await user.type(screen.getByLabelText("Recovery code"), "AAAA-BBBB-CCCC-DDDD");
-    await user.click(screen.getByRole("button", { name: "Use this code" }));
-    expect(await screen.findByText(/Or type this key/)).toBeDefined();
   });
 
-  it("shows new recovery codes once, before going on", async () => {
-    const done = vi.fn();
-    server([200, { next: "CODE" }], [200, { recoveryCodes: ["AAAA-BBBB-CCCC-DDDD"] }]);
-    const user = await signIn(done);
-    await user.type(await screen.findByLabelText("Six-digit code from your app"), "123456");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("AAAA-BBBB-CCCC-DDDD")).toBeDefined();
-    expect(done).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "I have saved them" }));
-    expect(done).toHaveBeenCalled();
-  });
-
-  it("offers no link or company sign-in unless the server has them", async () => {
-    server();
-    show();
-    await screen.findByLabelText("Email");
-    expect(screen.queryByRole("button", { name: "Forgot your password?" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Sign in with your company account" })).toBeNull();
-  });
-
-  it("sends a link for a forgotten password", async () => {
-    serverOffering({ ...PASSWORD_ONLY, passwordReset: true }, [204, null]);
-    const user = show();
-    await user.click(await screen.findByRole("button", { name: "Forgot your password?" }));
-    await user.type(screen.getByLabelText("Email"), "asha@example.com");
-    await user.click(screen.getByRole("button", { name: "Send the link" }));
-    expect((await screen.findByRole("status")).textContent).toContain("a link is on its way");
-  });
-
-  it("goes on with the code after the company sign-in", async () => {
-    serverOffering({ ...PASSWORD_ONLY, companySignIn: true, next: "CODE" });
-    show();
-    expect(await screen.findByLabelText("Six-digit code from your app")).toBeDefined();
-  });
-
-  it("says when the password is wrong", async () => {
-    server([401, { detail: "That is wrong, or the account is locked for a while." }]);
+  it("says when the email or password is wrong", async () => {
+    server([401, {}], [401, { detail: "Email or password is wrong" }]);
     await signIn();
-    expect((await screen.findByRole("alert")).textContent).toContain("That is wrong");
+    expect((await screen.findByRole("alert")).textContent).toBe("Email or password is wrong");
+  });
+
+  it("says who to ask for an account", async () => {
+    server([401, {}]);
+    open();
+    expect(await screen.findByText(/No account yet\? The office manager adds you/)).toBeDefined();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("loads the page anew after signing out, and says so", async () => {
+    const assign = vi.fn();
+    server([401, {}], [200, null], [200, ME], [200, null]);
+    const user = await signIn();
+    vi.stubGlobal("location", { search: "", assign });
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(assign).toHaveBeenCalledWith("/?signed-out");
+  });
+
+  it("confirms the sign-out until the next sign-in", async () => {
+    window.history.replaceState(null, "", "/?signed-out");
+    server([401, {}], [200, null], [200, ME]);
+    open();
+    expect((await screen.findByRole("status")).textContent).toBe("You are signed out.");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "asha@example.com");
+    await user.type(screen.getByLabelText("Password"), "a long test password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Asha Rao (office manager)")).toBeDefined();
+    expect(window.location.search).toBe("");
+  });
+
+  it("warns when signing out fails", async () => {
+    server([401, {}], [200, null], [200, ME], [500, {}]);
+    const user = await signIn();
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "You may still be signed in. Try again.",
+    );
   });
 });

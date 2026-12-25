@@ -20,9 +20,9 @@ class SignedInSessions {
 
     void open(Account account, HttpServletRequest request, HttpServletResponse response) {
         // A new session number, so that one that was planted before is worth nothing.
+        request.getSession(true);
         request.changeSessionId();
-        SignedInUser user = new SignedInUser(account.id(), account.companyId(), account.role(),
-                account.signInResets());
+        SignedInUser user = new SignedInUser(account.id(), account.role(), account.passwordVersion());
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(user, null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + account.role().name()))));

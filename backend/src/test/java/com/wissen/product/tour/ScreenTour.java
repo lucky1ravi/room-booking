@@ -36,7 +36,7 @@ class ScreenTour extends ApiTest {
                 .directory(Path.of("..", "e2e").toFile())
                 .inheritIO();
         node.environment().put("BASE_URL", "http://localhost:" + port);
-        node.environment().put("E2E_EMAIL", email(company("Example company")));
+        node.environment().put("E2E_EMAIL", MANAGER_EMAIL);
         node.environment().put("E2E_PASSWORD", PASSWORD);
 
         Process tour = node.start();

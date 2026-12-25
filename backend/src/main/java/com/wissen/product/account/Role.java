@@ -1,6 +1,17 @@
 package com.wissen.product.account;
 
+import java.util.Locale;
+
 public enum Role {
-    ADMIN,
-    MEMBER
+    STAFF,
+    MANAGER;
+
+    /** The word that the database and the screens use. */
+    public String value() {
+        return name().toLowerCase(Locale.ROOT);
+    }
+
+    static Role of(String value) {
+        return valueOf(value.toUpperCase(Locale.ROOT));
+    }
 }

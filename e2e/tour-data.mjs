@@ -3,13 +3,8 @@
  * a screen, add two or three records for it here, through the app's own API. Never use real
  * people or real data: the pictures are kept with the change.
  */
-export async function addRecords(call) {
-  await call("POST", "/api/team", {
-    name: "Asha Rao",
-    email: "asha@example.com",
-    temporaryPassword: "temporary words 1",
-    role: "MEMBER",
-  });
+export async function addRecords() {
+  // No screen shows records yet.
 }
 
 /** Screens that the menu doesn't lead to, such as one record's own page: [address, name]. */

@@ -2,13 +2,14 @@
 
 /* The product's colours. Change them here to match a brand. */
 @theme {
-  --color-brand: #1d4f91;
-  --color-brand-dark: #163c6e;
-  --color-ink: #17202e;
-  --color-soft: #586174;
-  --color-line: #d5d9e2;
-  --color-page: #f6f7f9;
-  --color-danger: #a32020;
+  --color-brand: #1d6b45;
+  --color-brand-dark: #155234;
+  --color-ink: #17211d;
+  --color-soft: #4f5d57;
+  --color-line: #d9e1dd;
+  --color-page: #f8faf9;
+  --color-danger: #9d1c1c;
+  --color-tint: #e8f3ed;
 }
 
 body {
