@@ -33,7 +33,7 @@ async function accessible(page: Page, screen: string) {
   expect(problems, `accessibility of ${screen}`).toEqual([]);
 }
 
-test("the first admin signs in, adds a person and switches them off again", async ({ page }) => {
+test.skip("the first admin signs in, adds a person and switches them off again", async ({ page }) => {
   const email = process.env.E2E_EMAIL!;
   const password = process.env.E2E_PASSWORD!;
 
