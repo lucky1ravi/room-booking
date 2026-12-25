@@ -29,19 +29,7 @@ async function signIn(page) {
   await page.goto(BASE_URL);
   await page.getByLabel("Email").fill(E2E_EMAIL);
   await page.getByLabel("Password").fill(E2E_PASSWORD);
-  await page.getByRole("button", { name: "Continue" }).click();
-  // The first time only: perhaps a new password, then a second factor and codes to keep.
-  const key = page.getByText("Or type this key");
-  const change = page.getByLabel("New password");
-  await key.or(change).first().waitFor();
-  if (await change.isVisible()) {
-    await change.fill(`${E2E_PASSWORD} and mine`);
-    await page.getByRole("button", { name: "Save password" }).click();
-  }
-  const shown = await key.innerText();
-  await page.getByLabel("Six-digit code").fill(code(shown.split(": ")[1].trim()));
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("button", { name: "I have saved them" }).click();
   await page.locator("header nav").waitFor();
 }
 
