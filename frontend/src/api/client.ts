@@ -29,6 +29,10 @@ async function call(path: string, init: RequestInit): Promise<unknown> {
     throw new ApiError(0, "The connection was lost. Try again.");
   }
   const body: unknown = text ? JSON.parse(text) : null;
+  // The session ended: load the page anew, which drops all data and shows the sign-in page.
+  if (response.status === 401 && path !== "/api/me" && path !== "/api/sign-in") {
+    window.location.assign("/");
+  }
   if (!response.ok) {
     const detail = (body as { detail?: string } | null)?.detail;
     throw new ApiError(response.status, detail ?? "That didn't work. Try again.");

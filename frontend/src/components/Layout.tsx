@@ -10,15 +10,29 @@ interface Props {
 }
 
 export function Layout({ me, onSignOut, children }: Props) {
+  const pages = [["/", "Rooms"]];
+  if (me.role === "manager") {
+    pages.push(["/people", "People"]);
+  }
   return (
     <>
       <header className="border-b border-line bg-white">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2">
           <Brand />
           <nav aria-label="Main" className="flex flex-1 gap-1">
-            <a href="/" aria-current="page" className="rounded-md bg-tint px-3 py-2 font-semibold text-brand">
-              Rooms
-            </a>
+            {pages.map(([address, name]) => {
+              const current = address === (window.location.pathname === "/people" ? "/people" : "/");
+              return (
+                <a
+                  key={address}
+                  href={address}
+                  aria-current={current ? "page" : undefined}
+                  className={`rounded-md px-3 py-2 ${current ? "bg-tint font-semibold text-brand" : ""}`}
+                >
+                  {name}
+                </a>
+              );
+            })}
           </nav>
           <span className="flex flex-wrap items-center gap-2 text-sm text-soft">
             <span>

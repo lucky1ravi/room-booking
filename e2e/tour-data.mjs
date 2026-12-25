@@ -1,10 +1,19 @@
+import { randomBytes } from "node:crypto";
+
 /**
  * Made-up records for the pictures of the screens, so that lists aren't empty. When you add
  * a screen, add two or three records for it here, through the app's own API. Never use real
  * people or real data: the pictures are kept with the change.
  */
-export async function addRecords() {
-  // No screen shows records yet.
+export async function addRecords(api) {
+  for (const [name, email] of [
+    ["Priya Nair", "priya@example.com"],
+    ["Arjun Mehta", "arjun@example.com"],
+  ]) {
+    // Nobody signs in as these people, so each gets a random password that is thrown away.
+    const password = randomBytes(18).toString("base64url");
+    await api("POST", "/api/people", { name, email, password });
+  }
 }
 
 /** Screens that the menu doesn't lead to, such as one record's own page: [address, name]. */
