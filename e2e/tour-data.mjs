@@ -14,6 +14,18 @@ export async function addRecords(api) {
     const password = randomBytes(18).toString("base64url");
     await api("POST", "/api/people", { name, email, password });
   }
+  // Bookings for tomorrow by the server's calendar: its times have not started at any hour.
+  const { today, rooms } = await api("GET", "/api/days/today");
+  const next = new Date(`${today}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const day = next.toISOString().slice(0, 10);
+  for (const [room, start, end, title] of [
+    [rooms[0], "10:00", "11:00", "Sprint check-in"],
+    [rooms[1], "15:00", "17:00", "Year-end all-hands: results, thank-yous and plans for the new year"],
+  ]) {
+    await api("POST", "/api/bookings", { room: room.id, day, start, end, title });
+  }
+  moreScreens.push([`/?day=${day}`, "Rooms with bookings"]);
 }
 
 /** Screens that the menu doesn't lead to, such as one record's own page: [address, name]. */

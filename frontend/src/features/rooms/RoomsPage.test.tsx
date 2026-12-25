@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { RoomsPage } from "./RoomsPage";
 
 const TODAY = {
@@ -9,7 +9,7 @@ const TODAY = {
   today: "2026-12-25",
   lastDay: "2027-01-08",
   now: "10:15",
-  rooms: [{ id: 1, name: "Neem", size: 4 }],
+  rooms: [{ id: 1, name: "Neem", size: 4, bookings: [] }],
 };
 
 function open(answer: (path: string) => Promise<Response>) {
@@ -25,6 +25,12 @@ const ok = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body))
 
 describe("the rooms for a day", () => {
   afterEach(() => window.history.replaceState(null, "", "/"));
+  // The test browser has no dialogs of its own.
+  beforeAll(() => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+  });
 
   it("opens on the server's today and offers today and 14 days", async () => {
     const paths: string[] = [];
@@ -50,5 +56,61 @@ describe("the rooms for a day", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Sat 26 Dec could not be loaded.");
     expect(screen.queryByRole("heading", { name: "Neem" })).toBeNull();
     expect(screen.queryByText("Free")).toBeNull();
+  });
+
+  async function fillIn(post: () => Promise<Response>) {
+    open((path) => (path === "/api/bookings" ? post() : ok(TODAY)));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Book Neem" }));
+    // The first half hour after the server's 10:15.
+    expect((screen.getByLabelText("Start") as HTMLSelectElement).value).toBe("10:30");
+    await user.type(screen.getByLabelText("Title"), "<b>Stand-up</b>");
+    await user.click(screen.getByRole("button", { name: "Book room" }));
+  }
+
+  it("says booked only after the server's answer, with the title as plain text", async () => {
+    let answer: (response: Response) => void = () => {};
+    await fillIn(() => new Promise((resolve) => (answer = resolve)));
+    expect(screen.queryByRole("status")).toBeNull();
+    answer(new Response('{"id":7}'));
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "Booked Neem, Fri 25 Dec, 10:30–11:30: <b>Stand-up</b>",
+    );
+    expect(screen.queryByRole("button", { name: "Book room" })).toBeNull();
+  });
+
+  it("says to check and try again when the connection is lost", async () => {
+    await fillIn(() => Promise.reject(new TypeError("offline")));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The connection was lost, so we can't say that this is booked. Check the day's bookings, then try again.",
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("says so without waiting for the day to load again", async () => {
+    let loads = 0;
+    open((path) => {
+      if (path === "/api/bookings") {
+        return Promise.reject(new TypeError("offline"));
+      }
+      // Only the first load is answered, the one after the booking never is.
+      return ++loads === 1 ? ok(TODAY) : new Promise<Response>(() => {});
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Book Neem" }));
+    await user.click(screen.getByRole("button", { name: "Book room" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The connection was lost");
+    expect(screen.getByRole("button", { name: "Book room" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Close" }).hasAttribute("disabled")).toBe(false);
+    expect(loads).toBe(2);
+  });
+
+  it("gives the server's reason for a refusal", async () => {
+    await fillIn(() =>
+      Promise.resolve(new Response('{"detail":"Give the booking a title."}', { status: 400 })),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Give the booking a title. Nothing was booked.",
+    );
   });
 });

@@ -5,10 +5,20 @@ export interface Me {
   role: Role;
 }
 
+export interface Booking {
+  id: number;
+  start: string;
+  end: string;
+  title: string;
+  bookedBy: string;
+  mine: boolean;
+}
+
 export interface Room {
   id: number;
   name: string;
   size: number;
+  bookings: Booking[];
 }
 
 /** Days are "2026-12-26" and times "09:00", always in India time. */
