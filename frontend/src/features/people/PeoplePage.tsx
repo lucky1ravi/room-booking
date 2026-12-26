@@ -5,6 +5,7 @@ import type { Person } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Field } from "../../components/Field";
 import { Problem } from "../../components/Problem";
+import { passwordProblem, SetPasswordDialog, useSetPassword } from "./setPassword";
 import { SwitchOffDialog, switchOffProblem, useSwitchOff } from "./switchOff";
 
 /** A refusal means that nothing was saved. Any other failure doesn't tell. */
@@ -63,18 +64,39 @@ export function PeoplePage() {
   const switchOff = useSwitchOff(() => setAsked(undefined));
   // Switched off in the meantime means that there is nothing left to ask.
   const leaver = people.data?.find((one) => one.id === asked && one.active);
-  const ask = (id: number) => {
+  // The number of the account that gets a new password.
+  const [renewed, setRenewed] = useState<number>();
+  const setPassword = useSetPassword(() => setRenewed(undefined));
+  const forgetful = people.data?.find((one) => one.id === renewed && one.active);
+  // Takes away what the last step said, before the next one.
+  const clear = () => {
     switchOff.reset();
+    setPassword.reset();
+  };
+  const ask = (id: number) => {
+    clear();
     setAsked(id);
+  };
+  const askPassword = (id: number) => {
+    clear();
+    setRenewed(id);
   };
   return (
     <>
       <h1 className="text-2xl font-semibold">People</h1>
       {!leaver && <Problem error={switchOffProblem(switchOff.error)} />}
-      {switchOff.data && (
-        <p role="status" className="mt-3 rounded-md border border-brand/40 bg-tint px-3 py-2 wrap-anywhere">
-          {switchOff.data.message}
-        </p>
+      {!forgetful && <Problem error={passwordProblem(setPassword.error)} />}
+      {[switchOff.data, setPassword.data].map(
+        (done) =>
+          done && (
+            <p
+              key={done.message}
+              role="status"
+              className="mt-3 rounded-md border border-brand/40 bg-tint px-3 py-2 wrap-anywhere"
+            >
+              {done.message}
+            </p>
+          ),
       )}
       <div className="mt-4 grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="rounded-md border border-line bg-white px-4 py-2">
@@ -92,19 +114,30 @@ export function PeoplePage() {
                     {person.role === "manager" && " · Office manager"}
                   </span>
                 </span>
-                {person.active &&
-                  (person.self ? (
-                    <span className="text-sm text-soft">You can't switch off your own account</span>
-                  ) : (
+                {person.active && (
+                  <span className="flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
-                      look="danger"
-                      aria-label={`Switch off ${person.name}`}
-                      onClick={() => ask(person.id)}
+                      look="plain"
+                      aria-label={`Set password for ${person.name}`}
+                      onClick={() => askPassword(person.id)}
                     >
-                      Switch off
+                      Set password
                     </Button>
-                  ))}
+                    {person.self ? (
+                      <span className="text-sm text-soft">You can't switch off your own account</span>
+                    ) : (
+                      <Button
+                        type="button"
+                        look="danger"
+                        aria-label={`Switch off ${person.name}`}
+                        onClick={() => ask(person.id)}
+                      >
+                        Switch off
+                      </Button>
+                    )}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -112,6 +145,9 @@ export function PeoplePage() {
         <AddPerson />
       </div>
       {leaver && <SwitchOffDialog person={leaver} switchOff={switchOff} onClose={() => setAsked(undefined)} />}
+      {forgetful && (
+        <SetPasswordDialog person={forgetful} setPassword={setPassword} onClose={() => setRenewed(undefined)} />
+      )}
     </>
   );
 }

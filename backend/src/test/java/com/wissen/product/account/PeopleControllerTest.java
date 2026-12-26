@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpStatus;
 
 class PeopleControllerTest extends ApiTest {
 
@@ -45,6 +46,32 @@ class PeopleControllerTest extends ApiTest {
                 .param("start", start)
                 .param("end", start.plusHours(1))
                 .update();
+    }
+
+    @Test
+    void aNewPasswordEndsALockAndASwitchedOffAccountGetsNone() {
+        Account boss = person(Role.MANAGER);
+        SignedInUser manager = new SignedInUser(boss.id(), Role.MANAGER, boss.passwordVersion());
+        Account staff = person(Role.STAFF);
+        accounts.recordFailure(staff.id(), 1, NOW.plusSeconds(900)); // locks at once
+        accounts.recordFailure(staff.id(), 5, NOW.plusSeconds(900)); // one wrong try counted
+
+        people.setPassword(staff.id(), new PeopleController.NewPassword("banyan-2027"), manager);
+
+        Account after = accounts.byId(staff.id()).orElseThrow();
+        assertThat(after.isLocked(NOW)).isFalse();
+        assertThat(after.failedSignIns()).isZero();
+        assertThat(after.passwordVersion()).isEqualTo(staff.passwordVersion() + 1);
+
+        database.sql("UPDATE app_user SET switched_off_at = now() WHERE id = :id")
+                .param("id", staff.id())
+                .update();
+        assertThatThrownBy(() -> people.setPassword(staff.id(),
+                new PeopleController.NewPassword("tulsi-2027"), manager))
+                .hasMessageEndingWith("is switched off. No password was saved.")
+                .extracting("status")
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThat(accounts.byId(staff.id()).orElseThrow().passwordHash()).isEqualTo(after.passwordHash());
     }
 
     @Test

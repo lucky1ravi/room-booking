@@ -10,6 +10,40 @@ const ARJUN = { id: 2, name: "Arjun", email: "a@example.com", role: "staff", act
 describe("people", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("says why a new password is refused, and then saves it", async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn((path: string, init: RequestInit) => {
+      if (path !== "/api/people/2/password") {
+        return Promise.resolve(new Response(JSON.stringify([BOSS, ARJUN])));
+      }
+      sent.push(JSON.parse(init.body as string));
+      return Promise.resolve(
+        sent.length === 1
+          ? new Response(JSON.stringify({ detail: "Too short." }), { status: 400 })
+          : new Response(JSON.stringify({ message: "New password saved for Arjun." })),
+      );
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PeoplePage />
+      </QueryClientProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Set password for Arjun" }));
+    await userEvent.type(screen.getByLabelText("New password", { selector: "input" }), "seven77");
+    await userEvent.click(screen.getByRole("button", { name: "Save password" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Too short. The old password still works.");
+    await userEvent.type(screen.getByLabelText("New password", { selector: "input" }), "8");
+    await userEvent.click(screen.getByRole("button", { name: "Save password" }));
+
+    expect((await screen.findByRole("status")).textContent).toBe("New password saved for Arjun.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent).toEqual([{ password: "seven77" }, { password: "seven778" }]);
+  });
+
   it("asks again with the new number, and then switches the account off", async () => {
     // jsdom has no dialogs.
     HTMLDialogElement.prototype.showModal = function () {
