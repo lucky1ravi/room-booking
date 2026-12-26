@@ -7,6 +7,7 @@ import { Problem } from "./components/Problem";
 import { MyBookingsPage } from "./features/bookings/MyBookingsPage";
 import { NoAccess } from "./features/people/NoAccess";
 import { PeoplePage } from "./features/people/PeoplePage";
+import { ManageRoomsPage } from "./features/rooms/ManageRoomsPage";
 import { RoomsPage } from "./features/rooms/RoomsPage";
 import { SignInPage } from "./features/signin/SignInPage";
 
@@ -14,6 +15,9 @@ import { SignInPage } from "./features/signin/SignInPage";
 function Screen({ role }: { role: Role }) {
   if (window.location.pathname === "/people") {
     return role === "manager" ? <PeoplePage /> : <NoAccess />;
+  }
+  if (window.location.pathname === "/rooms") {
+    return role === "manager" ? <ManageRoomsPage /> : <NoAccess />;
   }
   if (window.location.pathname === "/my-bookings") {
     return <MyBookingsPage />;

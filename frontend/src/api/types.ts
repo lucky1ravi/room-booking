@@ -35,6 +35,15 @@ export interface Day {
   rooms: Room[];
 }
 
+/** A room as the office manager sees it under Manage rooms. */
+export interface RoomInUse {
+  id: number;
+  name: string;
+  size: number;
+  futureBookings: number;
+  goingOn: boolean;
+}
+
 export interface MyBooking {
   id: number;
   day: string;

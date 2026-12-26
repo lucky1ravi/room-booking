@@ -15,7 +15,7 @@ export function Layout({ me, onSignOut, children }: Props) {
     ["/my-bookings", "My bookings"],
   ];
   if (me.role === "manager") {
-    pages.push(["/people", "People"]);
+    pages.push(["/rooms", "Manage rooms"], ["/people", "People"]);
   }
   const path = window.location.pathname;
   const shown = pages.some(([address]) => address === path) ? path : "/";
