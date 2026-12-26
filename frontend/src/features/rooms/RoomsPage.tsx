@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ApiError, get } from "../../api/client";
 import type { Day } from "../../api/types";
 import { Button } from "../../components/Button";
+import { CancelAnswer, useCancel } from "../bookings/cancel";
 import { BookingDialog, type Made } from "./BookingDialog";
 import { dayName, daysFrom, minutes } from "./days";
 import { OPENS, RoomCard } from "./RoomCard";
@@ -13,13 +14,15 @@ function dayInAddress(): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : "today";
 }
 
-export function RoomsPage() {
+export function RoomsPage({ manager = false }: { manager?: boolean }) {
   const [picked, setPicked] = useState(dayInAddress);
   // Kept while another day loads or fails, so that a day can still be picked.
   const [calendar, setCalendar] = useState<{ today: string; lastDay: string }>();
   // The room that the booking dialog was opened for, and the last booking made there.
   const [booking, setBooking] = useState<number>();
   const [made, setMade] = useState<Made>();
+  // What a cancel says takes the place of the last booking's message.
+  const cancel = useCancel(() => setMade(undefined));
   const day = useQuery({
     queryKey: ["day", picked],
     queryFn: async () => {
@@ -44,9 +47,11 @@ export function RoomsPage() {
     window.history.replaceState(null, "", `/?day=${next}`);
     setPicked(next);
     setMade(undefined);
+    cancel.reset();
   };
   const open = (room: number) => {
     setMade(undefined);
+    cancel.reset();
     setBooking(room);
   };
   const booked = (done: Made) => {
@@ -84,7 +89,7 @@ export function RoomsPage() {
         <p className="mt-2 text-sm text-soft">
           You can book today and the next 14 days, up to {dayName(calendar.lastDay)}.
           <br />
-          Up to 2 hours at a time.
+          Up to 2 hours at a time, at most 3 bookings to come.
         </p>
       )}
       {made && (
@@ -92,6 +97,7 @@ export function RoomsPage() {
           Booked {made.room}, {dayName(made.day)}, {made.start}–{made.end}: {made.title}
         </p>
       )}
+      <CancelAnswer cancel={cancel} />
       {day.isPending && <p className="mt-4">Loading…</p>}
       {day.isError && (
         <div className="mt-4 space-y-3">
@@ -111,6 +117,7 @@ export function RoomsPage() {
           room={room}
           from={found.day === found.today ? minutes(found.firstStart) : OPENS}
           onBook={() => open(room.id)}
+          cancel={manager ? cancel : undefined}
         />
       ))}
       {found?.rooms.length === 0 && (
@@ -127,6 +134,7 @@ export function RoomsPage() {
           day={shown}
           calendar={calendar}
           firstStart={day.data.firstStart}
+          toCome={day.data.toCome}
           onBooked={booked}
           onClose={() => setBooking(undefined)}
         />

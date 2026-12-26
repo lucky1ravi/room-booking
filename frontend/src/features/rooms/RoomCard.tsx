@@ -1,5 +1,6 @@
 import type { Booking, Room } from "../../api/types";
 import { Button } from "../../components/Button";
+import { CancelButton, type Cancel } from "../bookings/cancel";
 import { clockTime, minutes } from "./days";
 
 /** Rooms are booked between 08:00 and 20:00, in minutes after midnight. */
@@ -29,9 +30,11 @@ interface Props {
   /** The first time of the day that can still be booked: later than 08:00 only today. */
   from: number;
   onBook: () => void;
+  /** Given to the office manager, who may cancel any booking. */
+  cancel?: Cancel;
 }
 
-export function RoomCard({ room, from, onBook }: Props) {
+export function RoomCard({ room, from, onBook, cancel }: Props) {
   const free = freeTimes(room.bookings, from);
   const rows = [
     ...room.bookings.map((booking) => ({
@@ -41,7 +44,7 @@ export function RoomCard({ room, from, onBook }: Props) {
           <span className="w-full font-semibold md:w-28">
             {booking.start}–{booking.end}
           </span>
-          <span className="min-w-0 flex-1 wrap-anywhere">
+          <span className="min-w-0 flex-1 basis-48 wrap-anywhere">
             <strong>{booking.title}</strong>
             <br />
             <span className="text-sm text-soft">
@@ -49,6 +52,9 @@ export function RoomCard({ room, from, onBook }: Props) {
               {booking.mine && " (you)"}
             </span>
           </span>
+          {cancel && (
+            <CancelButton id={booking.id} title={booking.title} started={booking.started} cancel={cancel} />
+          )}
         </li>
       ),
     })),

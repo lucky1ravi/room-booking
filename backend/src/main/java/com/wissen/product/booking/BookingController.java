@@ -7,10 +7,12 @@ import com.wissen.product.auth.SignedInUser;
 import com.wissen.product.web.AppException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -30,6 +32,7 @@ class BookingController {
     private static final int STEP_MINUTES = 30;
     private static final int LONGEST_TITLE = 100;
     private static final Duration LONGEST_BOOKING = Duration.ofHours(2);
+    private static final int MOST_TO_COME = 3;
 
     record NewBooking(Long room, LocalDate day, LocalTime start, LocalTime end, String title) {
     }
@@ -70,11 +73,17 @@ class BookingController {
             return new Booked(same.get());
         }
         // Read after the locks: the wait for them may have taken this call past the start.
-        checkStillToCome(wanted.day(), wanted.start(), LocalDateTime.ofInstant(clock.instant(), OFFICE));
+        Instant now = clock.instant();
+        checkStillToCome(wanted.day(), wanted.start(), LocalDateTime.ofInstant(now, OFFICE));
         if (room.isEmpty() || !room.get().inUse()) {
             throw new AppException(HttpStatus.CONFLICT, "That room was removed by the office manager.");
         }
         checkFree(wanted.room(), room.get().name(), start, end);
+        // Counted under the lock on the person, so two bookings at once can't both be the third.
+        if (toCome(database, person.id(), now) >= MOST_TO_COME) {
+            throw new AppException(HttpStatus.CONFLICT, "You already have " + MOST_TO_COME
+                    + " bookings to come. The limit is " + MOST_TO_COME + ".");
+        }
         try {
             return new Booked(database.sql("""
                             INSERT INTO booking (room_id, user_id, title, starts_at, ends_at)
@@ -96,6 +105,18 @@ class BookingController {
             }
             throw refusal;
         }
+    }
+
+    /** How many bookings of a person count towards the limit: not cancelled, and not ended. */
+    static int toCome(JdbcClient database, long person, Instant now) {
+        return database.sql("""
+                        SELECT count(*) FROM booking
+                        WHERE user_id = :person AND cancelled_at IS NULL AND ends_at > :now
+                        """)
+                .param("person", person)
+                .param("now", now.atOffset(ZoneOffset.UTC))
+                .query(Integer.class)
+                .single();
     }
 
     private void lockPerson(long person) {

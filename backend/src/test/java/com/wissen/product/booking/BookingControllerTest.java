@@ -79,6 +79,9 @@ class BookingControllerTest extends ApiTest {
     @Autowired
     private BookingController bookings;
 
+    @Autowired
+    private MyBookingsController mine;
+
     private long room() {
         return database.sql("INSERT INTO room (name, size) VALUES (:name, 4) RETURNING id")
                 .param("name", "Room " + UUID.randomUUID())
@@ -100,6 +103,35 @@ class BookingControllerTest extends ApiTest {
                 .param("room", room)
                 .query(Long.class)
                 .single();
+    }
+
+    @Test
+    void aBookingCanBeCancelledUntilTheMomentItStarts() {
+        SignedInUser person = staff();
+        long booking = bookings.book(wanted(room()), person).id();
+        CLOCK.now = Instant.parse("2030-03-04T04:30:00Z"); // 10:00 in India on DAY
+
+        assertThatThrownBy(() -> mine.cancel(booking, person))
+                .isInstanceOf(AppException.class)
+                .hasMessage("Plan has already started, so it can't be cancelled.");
+        assertThat(mine.mine(person).bookings()).singleElement()
+                .satisfies(shown -> assertThat(shown.started()).isTrue());
+
+        CLOCK.now = CLOCK.now.minusSeconds(1);
+        assertThat(mine.cancel(booking, person).message()).startsWith("Plan is cancelled.");
+    }
+
+    @Test
+    void anEndedBookingStopsCountingAndLeavesTheListTheNextDay() {
+        SignedInUser person = staff();
+        bookings.book(wanted(room()), person);
+        CLOCK.now = Instant.parse("2030-03-04T05:30:00Z"); // 11:00 in India, when it ends
+
+        assertThat(mine.mine(person).toCome()).isZero();
+        assertThat(mine.mine(person).bookings()).hasSize(1);
+
+        CLOCK.now = Instant.parse("2030-03-04T18:30:00Z"); // midnight in India
+        assertThat(mine.mine(person).bookings()).isEmpty();
     }
 
     @Test
@@ -132,6 +164,10 @@ class BookingControllerTest extends ApiTest {
                 }
                 assertThat(booked).isEqualTo(1);
                 assertThat(saved(room)).isEqualTo(1);
+                // So that no winner reaches the limit of 3 bookings in a later round.
+                database.sql("UPDATE booking SET cancelled_at = now(), cancel_reason = 'owner' WHERE room_id = :room")
+                        .param("room", room)
+                        .update();
             }
         } finally {
             threads.shutdownNow();

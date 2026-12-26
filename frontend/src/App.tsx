@@ -4,6 +4,7 @@ import { ApiError, get, post } from "./api/client";
 import type { Me, Role } from "./api/types";
 import { Layout } from "./components/Layout";
 import { Problem } from "./components/Problem";
+import { MyBookingsPage } from "./features/bookings/MyBookingsPage";
 import { NoAccess } from "./features/people/NoAccess";
 import { PeoplePage } from "./features/people/PeoplePage";
 import { RoomsPage } from "./features/rooms/RoomsPage";
@@ -14,7 +15,10 @@ function Screen({ role }: { role: Role }) {
   if (window.location.pathname === "/people") {
     return role === "manager" ? <PeoplePage /> : <NoAccess />;
   }
-  return <RoomsPage />;
+  if (window.location.pathname === "/my-bookings") {
+    return <MyBookingsPage />;
+  }
+  return <RoomsPage manager={role === "manager"} />;
 }
 
 export function App() {
