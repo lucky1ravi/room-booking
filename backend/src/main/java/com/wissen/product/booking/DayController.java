@@ -3,15 +3,18 @@ package com.wissen.product.booking;
 import static com.wissen.product.config.TimeConfig.OFFICE;
 
 import com.wissen.product.auth.SignedInUser;
+import com.wissen.product.web.AppException;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalTime;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,8 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class DayController {
 
-    private static final int DAYS_AHEAD = 14;
+    static final int DAYS_AHEAD = 14;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter DAY_NAME = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK);
 
     /** A booking that counts, as everyone signed in sees it. */
     record Booking(long id, String start, String end, String title, String bookedBy, boolean mine) {
@@ -32,7 +36,8 @@ class DayController {
     record Room(long id, String name, int size, List<Booking> bookings) {
     }
 
-    record Day(LocalDate day, LocalDate today, LocalDate lastDay, String now, List<Room> rooms) {
+    /** "firstStart" is the first start today that hasn't passed; "20:00" when there is none. */
+    record Day(LocalDate day, LocalDate today, LocalDate lastDay, String now, String firstStart, List<Room> rooms) {
     }
 
     private final JdbcClient database;
@@ -46,20 +51,40 @@ class DayController {
     /** The screens don't use the device's date, so they ask for "today" by that word. */
     @GetMapping("/api/days/today")
     Day today(@AuthenticationPrincipal SignedInUser person) {
-        return show(LocalDate.now(clock.withZone(OFFICE)), person);
+        LocalDateTime now = now();
+        return day(now.toLocalDate(), now, person);
     }
 
     @GetMapping("/api/days/{day}")
     Day show(@PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate day,
             @AuthenticationPrincipal SignedInUser person) {
-        LocalDate today = LocalDate.now(clock.withZone(OFFICE));
+        LocalDateTime now = now();
+        checkDay(day, now.toLocalDate());
+        return day(day, now, person);
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.ofInstant(clock.instant(), OFFICE);
+    }
+
+    /** Refuses a day that can't be booked: one before today, or too far ahead. */
+    static void checkDay(LocalDate day, LocalDate today) {
+        LocalDate lastDay = today.plusDays(DAYS_AHEAD);
+        if (day.isBefore(today) || day.isAfter(lastDay)) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "You can book today and the next " + DAYS_AHEAD
+                    + " days, up to " + DAY_NAME.format(lastDay) + ".");
+        }
+    }
+
+    private Day day(LocalDate day, LocalDateTime now, SignedInUser person) {
+        LocalDate today = now.toLocalDate();
         Map<Long, List<Booking>> bookings = bookingsOn(day, person.id());
         List<Room> rooms = database.sql("SELECT id, name, size FROM room WHERE removed_at IS NULL ORDER BY id")
                 .query((row, number) -> new Room(row.getLong("id"), row.getString("name"), row.getInt("size"),
                         bookings.getOrDefault(row.getLong("id"), List.of())))
                 .list();
-        return new Day(day, today, today.plusDays(DAYS_AHEAD),
-                LocalTime.now(clock.withZone(OFFICE)).format(TIME), rooms);
+        return new Day(day, today, today.plusDays(DAYS_AHEAD), now.format(TIME),
+                BookingController.firstOpenStart(now.toLocalTime()).format(TIME), rooms);
     }
 
     /** The day's bookings of each room, by the room's number, earliest first. */

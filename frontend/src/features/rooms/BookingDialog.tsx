@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, type FormEvent, type SelectHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type FormEvent, type SelectHTMLAttributes } from "react";
 import { ApiError, post } from "../../api/client";
 import type { Room } from "../../api/types";
 import { Button } from "../../components/Button";
@@ -24,8 +24,8 @@ interface Props {
   room: number;
   day: string;
   calendar: { today: string; lastDay: string };
-  /** The server's time now, never the device's. */
-  now: string;
+  /** Today's first start that hasn't passed, by the server's time, never the device's. */
+  firstStart: string;
   onBooked: (made: Made) => void;
   onClose: () => void;
 }
@@ -42,10 +42,9 @@ function problem(error: Error | null): Error | null {
   return new Error(`${why}, so we can't say that this is booked. Check the day's bookings, then try again.`);
 }
 
-/** The start that the form opens with: 09:00, or later today, and past what is booked. */
-function firstStart(room: Room | undefined, today: boolean, now: string): number {
-  let start = today ? Math.max(OPENS, (Math.floor(minutes(now) / STEP) + 1) * STEP) : OPENS + 60;
-  start = Math.min(start, CLOSES - STEP);
+/** The start that the form opens with: 09:00, or today's first open one, and past what is booked. */
+function suggestedStart(room: Room | undefined, today: boolean, open: number): number {
+  let start = today ? open : OPENS + 60;
   const taken = () =>
     room?.bookings.some((b) => minutes(b.start) < start + STEP && minutes(b.end) > start);
   while (start < CLOSES - STEP && taken()) {
@@ -80,7 +79,15 @@ function times(first: number, last: number) {
   return all;
 }
 
-export function BookingDialog({ rooms, room, day, calendar, now, onBooked, onClose }: Props) {
+export function BookingDialog({ rooms, room, day, calendar, firstStart, onBooked, onClose }: Props) {
+  const [pickedDay, setPickedDay] = useState(day);
+  const open = minutes(firstStart);
+  // Today is left out once its last start has passed.
+  const days = daysFrom(calendar.today, calendar.lastDay).filter(
+    (one) => one !== calendar.today || open < CLOSES,
+  );
+  const bookingDay = days.includes(pickedDay) ? pickedDay : (days[0] ?? pickedDay);
+  const from = bookingDay === calendar.today ? open : OPENS;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
   const queries = useQueryClient();
@@ -115,10 +122,10 @@ export function BookingDialog({ rooms, room, day, calendar, now, onBooked, onClo
       title: String(form.get("title")).trim(),
     });
   };
-  const start = firstStart(
+  const start = suggestedStart(
     rooms.find((one) => one.id === room),
     day === calendar.today,
-    now,
+    open,
   );
   return (
     <dialog
@@ -142,8 +149,13 @@ export function BookingDialog({ rooms, room, day, calendar, now, onBooked, onClo
             </option>
           ))}
         </Choice>
-        <Choice label="Booking day" name="day" defaultValue={day}>
-          {daysFrom(calendar.today, calendar.lastDay).map((one) => (
+        <Choice
+          label="Booking day"
+          name="day"
+          value={bookingDay}
+          onChange={(event) => setPickedDay(event.target.value)}
+        >
+          {days.map((one) => (
             <option key={one} value={one}>
               {one === calendar.today ? `Today, ${dayName(one)}` : dayName(one)}
             </option>
@@ -151,14 +163,14 @@ export function BookingDialog({ rooms, room, day, calendar, now, onBooked, onClo
         </Choice>
         <div className="grid grid-cols-2 gap-3">
           <Choice label="Start" name="start" defaultValue={clockTime(start)}>
-            {times(OPENS, CLOSES - STEP)}
+            {times(from, CLOSES - STEP)}
           </Choice>
           <Choice label="End" name="end" defaultValue={clockTime(Math.min(start + 60, CLOSES))}>
-            {times(OPENS + STEP, CLOSES)}
+            {times(from + STEP, CLOSES)}
           </Choice>
         </div>
         <Field label="Title" name="title" autoComplete="off" />
-        <p className="text-sm text-soft">All times are India time (IST).</p>
+        <p className="text-sm text-soft">At most 2 hours. All times are India time (IST).</p>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={book.isPending}>
             Book room

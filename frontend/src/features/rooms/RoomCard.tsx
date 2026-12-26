@@ -6,10 +6,9 @@ import { clockTime, minutes } from "./days";
 export const OPENS = 8 * 60;
 export const CLOSES = 20 * 60;
 
-/** The free times between the bookings, which come earliest first. */
-function freeTimes(bookings: Booking[]) {
+/** The free times from then on, between the bookings, which come earliest first. */
+function freeTimes(bookings: Booking[], from: number) {
   const free: { start: number; end: number }[] = [];
-  let from = OPENS;
   for (const booking of bookings) {
     if (minutes(booking.start) > from) {
       free.push({ start: from, end: minutes(booking.start) });
@@ -25,8 +24,15 @@ function freeTimes(bookings: Booking[]) {
 /** Where a time sits on the room's bar, in percent. */
 const share = (time: number) => ((time - OPENS) / (CLOSES - OPENS)) * 100;
 
-export function RoomCard({ room, onBook }: { room: Room; onBook: () => void }) {
-  const free = freeTimes(room.bookings);
+interface Props {
+  room: Room;
+  /** The first time of the day that can still be booked: later than 08:00 only today. */
+  from: number;
+  onBook: () => void;
+}
+
+export function RoomCard({ room, from, onBook }: Props) {
+  const free = freeTimes(room.bookings, from);
   const rows = [
     ...room.bookings.map((booking) => ({
       start: minutes(booking.start),
@@ -77,6 +83,12 @@ export function RoomCard({ room, onBook }: { room: Room; onBook: () => void }) {
         )}
       </div>
       <div aria-hidden="true" className="relative mt-3 h-4 overflow-hidden rounded border border-brand/30 bg-tint">
+        {from > OPENS && (
+          <i
+            className="absolute inset-y-0 left-0 bg-[repeating-linear-gradient(45deg,#cdd4d1_0_4px,#e9edeb_4px_8px)]"
+            style={{ width: `${share(from)}%` }}
+          />
+        )}
         {room.bookings.map((booking) => (
           <i
             key={booking.id}
@@ -94,7 +106,15 @@ export function RoomCard({ room, onBook }: { room: Room; onBook: () => void }) {
         <span>16:00</span>
         <span>20:00</span>
       </div>
-      <ul className="mt-2">{rows.map((row) => row.row)}</ul>
+      <ul className="mt-2">
+        {from > OPENS && (
+          <li className="flex flex-wrap gap-x-4 border-t border-line py-2 text-sm text-soft">
+            <span className="w-full font-semibold md:w-28">Before {clockTime(from)}</span>
+            <span>Already started, can't be booked</span>
+          </li>
+        )}
+        {rows.map((row) => row.row)}
+      </ul>
     </section>
   );
 }
