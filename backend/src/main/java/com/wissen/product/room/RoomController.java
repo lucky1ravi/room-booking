@@ -3,9 +3,13 @@ package com.wissen.product.room;
 import com.wissen.product.web.AppException;
 import com.wissen.product.web.Input;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.ZoneOffset;
+import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,10 +28,34 @@ class RoomController {
     record Room(long id, String name, int size) {
     }
 
-    private final JdbcClient database;
+    /** A room in use, with its bookings to come and whether one is going on now. */
+    record RoomInUse(long id, String name, int size, int futureBookings, boolean goingOn) {
+    }
 
-    RoomController(JdbcClient database) {
+    private final JdbcClient database;
+    private final Clock clock;
+
+    RoomController(JdbcClient database, Clock clock) {
         this.database = database;
+        this.clock = clock;
+    }
+
+    /** A booking is to come until it starts, and going on until it ends. Cancelled ones don't count. */
+    @GetMapping("/api/rooms")
+    List<RoomInUse> inUse() {
+        return database.sql("""
+                        SELECT r.id, r.name, r.size,
+                          count(b.id) FILTER (WHERE b.starts_at > :now) AS future_bookings,
+                          count(b.id) FILTER (WHERE b.starts_at <= :now AND b.ends_at > :now) > 0 AS going_on
+                        FROM room r LEFT JOIN booking b ON b.room_id = r.id AND b.cancelled_at IS NULL
+                        WHERE r.removed_at IS NULL
+                        GROUP BY r.id
+                        ORDER BY r.id
+                        """)
+                .param("now", clock.instant().atOffset(ZoneOffset.UTC))
+                .query((row, number) -> new RoomInUse(row.getLong("id"), row.getString("name"), row.getInt("size"),
+                        row.getInt("future_bookings"), row.getBoolean("going_on")))
+                .list();
     }
 
     @PostMapping("/api/rooms")
