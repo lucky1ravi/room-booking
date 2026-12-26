@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ApiError, get, post } from "../../api/client";
 import type { RoomInUse } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Field } from "../../components/Field";
 import { Problem } from "../../components/Problem";
+import { RemoveRoomDialog, removalProblem, useRemoveRoom } from "./removeRoom";
 
 /** A refusal means that nothing was saved. Any other failure doesn't tell. */
 function refusal(error: Error | null): Error | null {
@@ -61,9 +62,24 @@ export function ManageRoomsPage() {
     retry: false,
     networkMode: "always",
   });
+  // The number of the room that the manager is asked about.
+  const [asked, setAsked] = useState<number>();
+  const remove = useRemoveRoom(() => setAsked(undefined));
+  // Gone from the list means that there is nothing left to ask.
+  const room = rooms.data?.find((one) => one.id === asked);
+  const ask = (id: number) => {
+    remove.reset();
+    setAsked(id);
+  };
   return (
     <>
       <h1 className="text-2xl font-semibold">Manage rooms</h1>
+      {!room && <Problem error={removalProblem(remove.error)} />}
+      {remove.data && (
+        <p role="status" className="mt-3 rounded-md border border-brand/40 bg-tint px-3 py-2 wrap-anywhere">
+          {remove.data.message}
+        </p>
+      )}
       <div className="mt-4 grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="rounded-md border border-line bg-white px-4 py-2">
           {rooms.isPending && <p>Loading…</p>}
@@ -71,19 +87,25 @@ export function ManageRoomsPage() {
           {rooms.data?.length === 0 && <h2 className="py-2 text-lg font-semibold">No rooms yet</h2>}
           <ul className="divide-y divide-line">
             {rooms.data?.map((room) => (
-              <li key={room.id} className="py-2 wrap-anywhere">
-                <strong>{room.name}</strong>
-                <br />
-                <span className="text-sm text-soft">
-                  For {people(room.size)} · {room.futureBookings}{" "}
-                  {room.futureBookings === 1 ? "booking" : "bookings"} to come
+              <li key={room.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                <span className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                  <strong>{room.name}</strong>
+                  <br />
+                  <span className="text-sm text-soft">
+                    For {people(room.size)} · {room.futureBookings}{" "}
+                    {room.futureBookings === 1 ? "booking" : "bookings"} to come
+                  </span>
                 </span>
+                <Button type="button" look="danger" aria-label={`Remove ${room.name}`} onClick={() => ask(room.id)}>
+                  Remove
+                </Button>
               </li>
             ))}
           </ul>
         </div>
         <AddRoom />
       </div>
+      {room && <RemoveRoomDialog room={room} remove={remove} onClose={() => setAsked(undefined)} />}
     </>
   );
 }

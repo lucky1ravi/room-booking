@@ -1,6 +1,7 @@
 package com.wissen.product.room;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
@@ -87,6 +88,27 @@ class RoomControllerTest extends ApiTest {
         database.sql("UPDATE room SET removed_at = now() WHERE id = :id").param("id", removed).update();
 
         assertThat(rooms.inUse()).noneMatch(room -> room.id() == removed);
+    }
+
+    @Test
+    void removingCancelsOnlyTheBookingsThatHaveNotStarted() {
+        long person = person(Role.STAFF).id();
+        long room = room();
+        booking(room, person, -120, false); // ended
+        booking(room, person, 0, false); // starts now, so it is going on
+        booking(room, person, 60, false);
+        booking(room, person, 180, true);
+
+        assertThatThrownBy(() -> rooms.remove(room, new RoomController.Confirmed(2)))
+                .hasMessageContaining("1 booking to cancel");
+        assertThat(rooms.remove(room, new RoomController.Confirmed(1)).message()).endsWith("1 booking cancelled.");
+        assertThatThrownBy(() -> rooms.remove(room, new RoomController.Confirmed(0)))
+                .hasMessageEndingWith("is removed already.");
+
+        assertThat(database.sql("SELECT coalesce(cancel_reason, '-') FROM booking WHERE room_id = :room ORDER BY starts_at")
+                .param("room", room)
+                .query(String.class)
+                .list()).containsExactly("-", "-", "room_removed", "owner");
     }
 
     @Test

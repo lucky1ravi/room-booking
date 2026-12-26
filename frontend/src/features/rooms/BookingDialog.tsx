@@ -93,6 +93,11 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, 
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
   const queries = useQueryClient();
+  // Stays picked and listed also when the day is loaded again without it, so that it is never
+  // swapped for another room unnoticed.
+  const [pickedRoom, setPickedRoom] = useState(() => rooms.find((one) => one.id === room));
+  const listed =
+    !pickedRoom || rooms.some((one) => one.id === pickedRoom.id) ? rooms : [...rooms, pickedRoom];
   const book = useMutation({
     mutationFn: (wanted: Made & { roomId: number }) =>
       post("/api/bookings", {
@@ -118,7 +123,7 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, 
     const roomId = Number(form.get("room"));
     book.mutate({
       roomId,
-      room: rooms.find((one) => one.id === roomId)?.name ?? "",
+      room: listed.find((one) => one.id === roomId)?.name ?? "",
       day: String(form.get("day")),
       start: String(form.get("start")),
       end: String(form.get("end")),
@@ -145,8 +150,15 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, 
           Book a room
         </h2>
         <Problem error={problem(book.error)} />
-        <Choice label="Room" name="room" defaultValue={room}>
-          {rooms.map((one) => (
+        <Choice
+          label="Room"
+          name="room"
+          value={pickedRoom?.id}
+          onChange={(event) =>
+            setPickedRoom(rooms.find((one) => one.id === Number(event.target.value)))
+          }
+        >
+          {listed.map((one) => (
             <option key={one.id} value={one.id}>
               {one.name}
             </option>

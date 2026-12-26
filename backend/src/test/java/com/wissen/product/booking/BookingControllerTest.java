@@ -186,6 +186,18 @@ class BookingControllerTest extends ApiTest {
     }
 
     @Test
+    void aRemovedRoomIsNamedInTheRefusal() {
+        long room = room();
+        database.sql("UPDATE room SET name = :name, removed_at = now() WHERE id = :id")
+                .param("name", "Gone " + room)
+                .param("id", room)
+                .update();
+
+        assertThatThrownBy(() -> bookings.book(wanted(room), staff()))
+                .hasMessage("Gone " + room + " was removed by the office manager.");
+    }
+
+    @Test
     void aRefusalByTheDatabasesOwnGuardReadsAsTaken() throws Exception {
         long room = room();
         SignedInUser person = staff();

@@ -75,8 +75,11 @@ class BookingController {
         // Read after the locks: the wait for them may have taken this call past the start.
         Instant now = clock.instant();
         checkStillToCome(wanted.day(), wanted.start(), LocalDateTime.ofInstant(now, OFFICE));
-        if (room.isEmpty() || !room.get().inUse()) {
+        if (room.isEmpty()) {
             throw new AppException(HttpStatus.CONFLICT, "That room was removed by the office manager.");
+        }
+        if (!room.get().inUse()) {
+            throw new AppException(HttpStatus.CONFLICT, room.get().name() + " was removed by the office manager.");
         }
         checkFree(wanted.room(), room.get().name(), start, end);
         // Counted under the lock on the person, so two bookings at once can't both be the third.
