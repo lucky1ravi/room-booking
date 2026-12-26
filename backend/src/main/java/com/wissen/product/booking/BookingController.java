@@ -122,11 +122,17 @@ class BookingController {
                 .single();
     }
 
+    /** A switch-off takes the same lock, so what is read here holds until the booking is saved. */
     private void lockPerson(long person) {
-        database.sql("SELECT id FROM app_user WHERE id = :id FOR NO KEY UPDATE")
+        boolean active = database.sql("""
+                        SELECT switched_off_at IS NULL FROM app_user WHERE id = :id FOR NO KEY UPDATE
+                        """)
                 .param("id", person)
-                .query(Long.class)
+                .query(Boolean.class)
                 .single();
+        if (!active) {
+            throw new AppException(HttpStatus.UNAUTHORIZED, "This account is switched off. Nothing was booked.");
+        }
     }
 
     private Optional<Room> lockRoom(long room) {

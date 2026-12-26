@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ApiError, get, post } from "../../api/client";
 import type { Person } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Field } from "../../components/Field";
 import { Problem } from "../../components/Problem";
+import { SwitchOffDialog, switchOffProblem, useSwitchOff } from "./switchOff";
 
 /** A refusal means that nothing was saved. Any other failure doesn't tell. */
 function refusal(error: Error | null): Error | null {
@@ -57,29 +58,60 @@ export function PeoplePage() {
     retry: false,
     networkMode: "always",
   });
+  // The number of the account that the manager is asked about.
+  const [asked, setAsked] = useState<number>();
+  const switchOff = useSwitchOff(() => setAsked(undefined));
+  // Switched off in the meantime means that there is nothing left to ask.
+  const leaver = people.data?.find((one) => one.id === asked && one.active);
+  const ask = (id: number) => {
+    switchOff.reset();
+    setAsked(id);
+  };
   return (
     <>
       <h1 className="text-2xl font-semibold">People</h1>
+      {!leaver && <Problem error={switchOffProblem(switchOff.error)} />}
+      {switchOff.data && (
+        <p role="status" className="mt-3 rounded-md border border-brand/40 bg-tint px-3 py-2 wrap-anywhere">
+          {switchOff.data.message}
+        </p>
+      )}
       <div className="mt-4 grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="rounded-md border border-line bg-white px-4 py-2">
           {people.isPending && <p>Loading…</p>}
           <Problem error={people.error} />
           <ul className="divide-y divide-line">
             {people.data?.map((person) => (
-              <li key={person.id} className="py-2 wrap-anywhere">
-                <strong>{person.name}</strong>
-                {!person.active && <span className="ml-2 text-sm text-danger">Switched off</span>}
-                <br />
-                <span className="text-sm text-soft">
-                  {person.email}
-                  {person.role === "manager" && " · Office manager"}
+              <li key={person.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                <span className="min-w-0 flex-1 basis-48 wrap-anywhere">
+                  <strong>{person.name}</strong>
+                  {!person.active && <span className="ml-2 text-sm text-danger">Switched off</span>}
+                  <br />
+                  <span className="text-sm text-soft">
+                    {person.email}
+                    {person.role === "manager" && " · Office manager"}
+                  </span>
                 </span>
+                {person.active &&
+                  (person.self ? (
+                    <span className="text-sm text-soft">You can't switch off your own account</span>
+                  ) : (
+                    <Button
+                      type="button"
+                      look="danger"
+                      aria-label={`Switch off ${person.name}`}
+                      onClick={() => ask(person.id)}
+                    >
+                      Switch off
+                    </Button>
+                  ))}
               </li>
             ))}
           </ul>
         </div>
         <AddPerson />
       </div>
+      {leaver && <SwitchOffDialog person={leaver} switchOff={switchOff} onClose={() => setAsked(undefined)} />}
     </>
   );
 }

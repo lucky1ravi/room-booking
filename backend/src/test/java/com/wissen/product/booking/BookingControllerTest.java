@@ -174,6 +174,18 @@ class BookingControllerTest extends ApiTest {
         }
     }
 
+    /** The session check ran before the switch-off; the check under the lock still refuses. */
+    @Test
+    void aSwitchedOffAccountCannotBookEvenPastTheSessionCheck() {
+        long room = room();
+        SignedInUser person = staff();
+        database.sql("UPDATE app_user SET switched_off_at = now() WHERE id = :id").param("id", person.id()).update();
+
+        assertThatThrownBy(() -> bookings.book(wanted(room), person))
+                .hasMessage("This account is switched off. Nothing was booked.");
+        assertThat(saved(room)).isZero();
+    }
+
     @Test
     void theSameBookingAgainIsAnsweredWithTheOneThatIsThere() {
         long room = room();

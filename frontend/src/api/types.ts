@@ -68,4 +68,7 @@ export interface Person {
   email: string;
   role: Role;
   active: boolean;
+  futureBookings: number;
+  /** The signed-in manager's own account. */
+  self: boolean;
 }
