@@ -91,6 +91,21 @@ public class AccountRepository {
                 .update();
     }
 
+    /**
+     * Saves a new password, which also ends a lock. The new version ends the older sessions. False
+     * when there is no active account with this number.
+     */
+    public boolean setPassword(long id, String passwordHash) {
+        return database.sql("""
+                        UPDATE app_user SET password_hash = :hash, password_version = password_version + 1,
+                            failed_sign_ins = 0, locked_until = NULL
+                        WHERE id = :id AND switched_off_at IS NULL
+                        """)
+                .param("hash", passwordHash)
+                .param("id", id)
+                .update() == 1;
+    }
+
     private Account account(ResultSet row, int number) throws SQLException {
         Timestamp locked = row.getTimestamp("locked_until");
         return new Account(

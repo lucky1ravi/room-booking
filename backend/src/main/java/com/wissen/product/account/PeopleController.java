@@ -41,6 +41,13 @@ class PeopleController {
     record NewPerson(String name, String email, String password) {
     }
 
+    record NewPassword(String password) {
+    }
+
+    /** What to say on the screen. */
+    record PasswordSet(String message) {
+    }
+
     /** How many bookings the manager was shown, and agreed to cancel. */
     record Confirmed(Integer bookings) {
     }
@@ -90,6 +97,22 @@ class PeopleController {
         }
         log.info("Account {} was added by account {}", id, manager.id());
         return new Person(id, name, email, Role.STAFF.value(), true, 0, false);
+    }
+
+    /** The person is signed out everywhere, also the manager after setting their own. */
+    @PostMapping("/api/people/{id}/password")
+    PasswordSet setPassword(@PathVariable long id, @RequestBody NewPassword wanted,
+            @AuthenticationPrincipal SignedInUser manager) {
+        PasswordRules.check(wanted.password());
+        boolean saved = accounts.setPassword(id, passwords.encode(wanted.password()));
+        Account person = accounts.byId(id)
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "There is no such account."));
+        if (!saved) {
+            throw new AppException(HttpStatus.CONFLICT,
+                    person.name() + " is switched off. No password was saved.");
+        }
+        log.info("Account {} was given a new password by account {}", id, manager.id());
+        return new PasswordSet("New password saved for " + person.name() + ".");
     }
 
     /**

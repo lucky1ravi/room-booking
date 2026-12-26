@@ -2,6 +2,8 @@ import type { ButtonHTMLAttributes } from "react";
 
 const LOOKS = {
   main: "bg-brand text-white hover:bg-brand-dark",
+  /** For a step beside the main one. */
+  plain: "border border-brand bg-white text-brand",
   /** For what takes something away. */
   danger: "border border-danger bg-white text-danger",
   /** For the yes that takes it away. */
