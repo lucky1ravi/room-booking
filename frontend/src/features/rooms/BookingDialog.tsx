@@ -26,6 +26,8 @@ interface Props {
   calendar: { today: string; lastDay: string };
   /** Today's first start that hasn't passed, by the server's time, never the device's. */
   firstStart: string;
+  /** How many bookings of my own are still to come. */
+  toCome: number;
   onBooked: (made: Made) => void;
   onClose: () => void;
 }
@@ -39,7 +41,7 @@ function problem(error: Error | null): Error | null {
     return new Error(`${error.message} Nothing was booked.`);
   }
   const why = error instanceof ApiError && error.status === 0 ? "The connection was lost" : "Something went wrong";
-  return new Error(`${why}, so we can't say that this is booked. Check the day's bookings, then try again.`);
+  return new Error(`${why}, so we can't say that this is booked. Check My bookings, then try again.`);
 }
 
 /** The start that the form opens with: 09:00, or today's first open one, and past what is booked. */
@@ -79,7 +81,7 @@ function times(first: number, last: number) {
   return all;
 }
 
-export function BookingDialog({ rooms, room, day, calendar, firstStart, onBooked, onClose }: Props) {
+export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, onBooked, onClose }: Props) {
   const [pickedDay, setPickedDay] = useState(day);
   const open = minutes(firstStart);
   // Today is left out once its last start has passed.
@@ -106,6 +108,7 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, onBooked
     // Not waited for, so that a slow connection doesn't hold back the answer.
     onSettled: () => {
       void queries.invalidateQueries({ queryKey: ["day"] });
+      void queries.invalidateQueries({ queryKey: ["my-bookings"] });
     },
     networkMode: "always",
   });
@@ -170,7 +173,7 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, onBooked
           </Choice>
         </div>
         <Field label="Title" name="title" autoComplete="off" />
-        <p className="text-sm text-soft">At most 2 hours. All times are India time (IST).</p>
+        <p className="text-sm text-soft">At most 2 hours. You have {toCome} of 3 bookings to come. India time (IST).</p>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={book.isPending}>
             Book room

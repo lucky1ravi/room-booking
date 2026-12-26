@@ -38,7 +38,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/people/**", "/api/rooms/**").hasRole("MANAGER")
                         .requestMatchers("/api/**").hasAnyRole("MANAGER", "STAFF")
                         .requestMatchers("/health", "/actuator/health/**").permitAll()
-                        .requestMatchers("/", "/people", "/index.html", "/assets/**", "/favicon.svg").permitAll()
+                        .requestMatchers("/", "/people", "/my-bookings", "/index.html", "/assets/**", "/favicon.svg").permitAll()
                         .anyRequest().denyAll())
                 // Nothing is kept for someone who isn't signed in.
                 .requestCache(cache -> cache.disable())

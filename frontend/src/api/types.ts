@@ -12,6 +12,7 @@ export interface Booking {
   title: string;
   bookedBy: string;
   mine: boolean;
+  started: boolean;
 }
 
 export interface Room {
@@ -29,7 +30,27 @@ export interface Day {
   now: string;
   /** The first start today that hasn't passed; "20:00" when there is none. */
   firstStart: string;
+  /** How many bookings of my own are still to come. */
+  toCome: number;
   rooms: Room[];
+}
+
+export interface MyBooking {
+  id: number;
+  day: string;
+  start: string;
+  end: string;
+  room: string;
+  title: string;
+  /** null while the booking counts. */
+  cancelReason: "owner" | "manager" | "room_removed" | "account_off" | null;
+  started: boolean;
+}
+
+export interface MyBookings {
+  today: string;
+  toCome: number;
+  bookings: MyBooking[];
 }
 
 export interface Person {

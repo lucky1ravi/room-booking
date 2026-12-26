@@ -30,14 +30,16 @@ class DayController {
     private static final DateTimeFormatter DAY_NAME = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK);
 
     /** A booking that counts, as everyone signed in sees it. */
-    record Booking(long id, String start, String end, String title, String bookedBy, boolean mine) {
+    record Booking(long id, String start, String end, String title, String bookedBy, boolean mine,
+            boolean started) {
     }
 
     record Room(long id, String name, int size, List<Booking> bookings) {
     }
 
     /** "firstStart" is the first start today that hasn't passed; "20:00" when there is none. */
-    record Day(LocalDate day, LocalDate today, LocalDate lastDay, String now, String firstStart, List<Room> rooms) {
+    record Day(LocalDate day, LocalDate today, LocalDate lastDay, String now, String firstStart, int toCome,
+            List<Room> rooms) {
     }
 
     private final JdbcClient database;
@@ -78,17 +80,19 @@ class DayController {
 
     private Day day(LocalDate day, LocalDateTime now, SignedInUser person) {
         LocalDate today = now.toLocalDate();
-        Map<Long, List<Booking>> bookings = bookingsOn(day, person.id());
+        Map<Long, List<Booking>> bookings = bookingsOn(day, person.id(), now);
         List<Room> rooms = database.sql("SELECT id, name, size FROM room WHERE removed_at IS NULL ORDER BY id")
                 .query((row, number) -> new Room(row.getLong("id"), row.getString("name"), row.getInt("size"),
                         bookings.getOrDefault(row.getLong("id"), List.of())))
                 .list();
         return new Day(day, today, today.plusDays(DAYS_AHEAD), now.format(TIME),
-                BookingController.firstOpenStart(now.toLocalTime()).format(TIME), rooms);
+                BookingController.firstOpenStart(now.toLocalTime()).format(TIME),
+                BookingController.toCome(database, person.id(), now.atZone(OFFICE).toInstant()), rooms);
     }
 
     /** The day's bookings of each room, by the room's number, earliest first. */
-    private Map<Long, List<Booking>> bookingsOn(LocalDate day, long reader) {
+    private Map<Long, List<Booking>> bookingsOn(LocalDate day, long reader, LocalDateTime now) {
+        OffsetDateTime moment = now.atZone(OFFICE).toOffsetDateTime();
         return database.sql("""
                         SELECT b.id, b.room_id, b.user_id, b.title, b.starts_at, b.ends_at, p.name
                         FROM booking b JOIN app_user p ON p.id = b.user_id
@@ -100,7 +104,8 @@ class DayController {
                 .query((row, number) -> Map.entry(row.getLong("room_id"), new Booking(row.getLong("id"),
                         time(row.getObject("starts_at", OffsetDateTime.class)),
                         time(row.getObject("ends_at", OffsetDateTime.class)),
-                        row.getString("title"), row.getString("name"), row.getLong("user_id") == reader)))
+                        row.getString("title"), row.getString("name"), row.getLong("user_id") == reader,
+                        !row.getObject("starts_at", OffsetDateTime.class).isAfter(moment))))
                 .list()
                 .stream()
                 .collect(Collectors.groupingBy(Map.Entry::getKey,

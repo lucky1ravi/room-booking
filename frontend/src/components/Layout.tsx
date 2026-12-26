@@ -10,24 +10,33 @@ interface Props {
 }
 
 export function Layout({ me, onSignOut, children }: Props) {
-  const pages = [["/", "Rooms"]];
+  const pages = [
+    ["/", "Rooms"],
+    ["/my-bookings", "My bookings"],
+  ];
   if (me.role === "manager") {
     pages.push(["/people", "People"]);
   }
+  const path = window.location.pathname;
+  const shown = pages.some(([address]) => address === path) ? path : "/";
   return (
     <>
       <header className="border-b border-line bg-white">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2">
           <Brand />
-          <nav aria-label="Main" className="flex flex-1 gap-1">
+          {/* On narrow screens the menu has its own full-width row, after the brand and the name. */}
+          <nav
+            aria-label="Main"
+            className="flex flex-1 flex-wrap gap-1 max-[761px]:order-1 max-[761px]:-mx-2 max-[761px]:flex-[0_0_calc(100%+16px)] max-[761px]:flex-nowrap max-[761px]:justify-between max-[761px]:gap-0"
+          >
             {pages.map(([address, name]) => {
-              const current = address === (window.location.pathname === "/people" ? "/people" : "/");
+              const current = address === shown;
               return (
                 <a
                   key={address}
                   href={address}
                   aria-current={current ? "page" : undefined}
-                  className={`rounded-md px-3 py-2 ${current ? "bg-tint font-semibold text-brand" : ""}`}
+                  className={`rounded-md px-3 py-2 max-[761px]:min-w-0 max-[761px]:flex-auto max-[761px]:px-0.5 max-[761px]:text-center max-[761px]:text-sm max-[761px]:whitespace-nowrap ${current ? "bg-tint font-semibold text-brand" : ""}`}
                 >
                   {name}
                 </a>

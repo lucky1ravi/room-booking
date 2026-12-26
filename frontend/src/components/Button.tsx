@@ -1,10 +1,14 @@
 import type { ButtonHTMLAttributes } from "react";
 
-export function Button(props: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return (
-    <button
-      {...props}
-      className="rounded bg-brand px-4 py-2 font-medium text-white hover:bg-brand-dark disabled:opacity-60"
-    />
-  );
+const LOOKS = {
+  main: "bg-brand text-white hover:bg-brand-dark",
+  /** For what takes something away. */
+  danger: "border border-danger bg-white text-danger",
+};
+
+export function Button({
+  look = "main",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { look?: keyof typeof LOOKS }) {
+  return <button {...props} className={`rounded px-4 py-2 font-medium disabled:opacity-60 ${LOOKS[look]}`} />;
 }

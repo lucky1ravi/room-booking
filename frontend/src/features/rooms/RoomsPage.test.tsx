@@ -10,14 +10,15 @@ const TODAY = {
   lastDay: "2027-01-08",
   now: "10:15",
   firstStart: "10:30",
+  toCome: 0,
   rooms: [{ id: 1, name: "Neem", size: 4, bookings: [] }],
 };
 
-function open(answer: (path: string) => Promise<Response>) {
+function open(answer: (path: string) => Promise<Response>, manager = false) {
   vi.stubGlobal("fetch", vi.fn(answer));
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <RoomsPage />
+      <RoomsPage manager={manager} />
     </QueryClientProvider>,
   );
 }
@@ -112,7 +113,7 @@ describe("the rooms for a day", () => {
   it("says to check and try again when the connection is lost", async () => {
     await fillIn(() => Promise.reject(new TypeError("offline")));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "The connection was lost, so we can't say that this is booked. Check the day's bookings, then try again.",
+      "The connection was lost, so we can't say that this is booked. Check My bookings, then try again.",
     );
     expect(screen.queryByRole("status")).toBeNull();
   });
@@ -142,5 +143,39 @@ describe("the rooms for a day", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Give the booking a title. Nothing was booked.",
     );
+  });
+
+  const BOOKED = {
+    ...TODAY,
+    rooms: [
+      {
+        id: 1,
+        name: "Neem",
+        size: 4,
+        bookings: [
+          { id: 4, start: "09:00", end: "10:30", title: "Going on", bookedBy: "Priya", mine: false, started: true },
+          { id: 5, start: "11:00", end: "12:00", title: "Demo", bookedBy: "Arjun", mine: false, started: false },
+        ],
+      },
+    ],
+  };
+
+  it("lets the office manager cancel a booking that hasn't started", async () => {
+    const paths: string[] = [];
+    open((path) => {
+      paths.push(path);
+      return ok(path.endsWith("cancel") ? { message: "Demo is cancelled." } : BOOKED);
+    }, true);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Cancel Demo" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Demo is cancelled.");
+    expect(paths).toContain("/api/bookings/5/cancel");
+    expect(screen.queryByRole("button", { name: "Cancel Going on" })).toBeNull();
+    expect(screen.getByText("Started, can't be cancelled")).toBeDefined();
+  });
+
+  it("gives staff no cancel button on the day", async () => {
+    open(() => ok(BOOKED));
+    expect(await screen.findByText("Demo")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Cancel Demo" })).toBeNull();
   });
 });
