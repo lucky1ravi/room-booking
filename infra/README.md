@@ -30,7 +30,7 @@ two added. `terraform destroy` stops the charges of a staging setup.
 
 ## Set it up (once for each of staging and production)
 
-You need Terraform 1.9 or newer and the AWS CLI, signed in to your AWS account.
+You need Terraform 1.11 or newer and the AWS CLI, signed in to your AWS account.
 
 1. Make an S3 bucket for Terraform's notes, with versioning on and no public access. The
    notes hold passwords, so only the people who run Terraform may read the bucket.
