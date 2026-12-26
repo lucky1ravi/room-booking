@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { RoomsPage } from "./RoomsPage";
@@ -143,6 +143,40 @@ describe("the rooms for a day", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Give the booking a title. Nothing was booked.",
     );
+  });
+
+  it("keeps a removed room picked, so that pressing again can't book another", async () => {
+    const neem = TODAY.rooms[0];
+    const tulsi = { id: 2, name: "Tulsi", size: 6, bookings: [] };
+    let rooms = [neem, tulsi];
+    const sent: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string, init?: RequestInit) => {
+        if (path !== "/api/bookings") {
+          return ok({ ...TODAY, rooms });
+        }
+        sent.push(JSON.parse(String(init?.body)).room);
+        rooms = [neem];
+        const refusal = '{"detail":"Tulsi was removed by the office manager."}';
+        return Promise.resolve(new Response(refusal, { status: 409 }));
+      }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RoomsPage />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Book Tulsi" }));
+    await user.click(screen.getByRole("button", { name: "Book room" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Tulsi was removed by the office manager. Nothing was booked.",
+    );
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Tulsi" })).toBeNull());
+    expect((screen.getByLabelText("Room") as HTMLSelectElement).value).toBe("2");
+    await user.click(screen.getByRole("button", { name: "Book room" }));
+    await waitFor(() => expect(sent).toEqual([2, 2]));
   });
 
   const BOOKED = {

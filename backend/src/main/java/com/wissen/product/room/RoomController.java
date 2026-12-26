@@ -4,12 +4,15 @@ import com.wissen.product.web.AppException;
 import com.wissen.product.web.Input;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,6 +33,17 @@ class RoomController {
 
     /** A room in use, with its bookings to come and whether one is going on now. */
     record RoomInUse(long id, String name, int size, int futureBookings, boolean goingOn) {
+    }
+
+    /** How many bookings the manager was shown, and agreed to cancel. */
+    record Confirmed(Integer bookings) {
+    }
+
+    /** What to say on the screen. */
+    record Removed(String message) {
+    }
+
+    private record Found(String name, boolean removed) {
     }
 
     private final JdbcClient database;
@@ -72,6 +86,56 @@ class RoomController {
         } catch (DuplicateKeyException taken) {
             throw new AppException(HttpStatus.CONFLICT, "There is a room with that name already.");
         }
+    }
+
+    /**
+     * The room is locked, then its bookings to come, in the order of their numbers. The room is only marked
+     * as removed. Bookings that have started are left as they are.
+     */
+    @Transactional
+    @PostMapping("/api/rooms/{id}/remove")
+    Removed remove(@PathVariable long id, @RequestBody Confirmed confirmed) {
+        Found room = database.sql("""
+                        SELECT name, removed_at IS NOT NULL AS removed FROM room WHERE id = :id FOR NO KEY UPDATE
+                        """)
+                .param("id", id)
+                .query((row, number) -> new Found(row.getString("name"), row.getBoolean("removed")))
+                .optional()
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "There is no such room."));
+        if (room.removed()) {
+            throw new AppException(HttpStatus.CONFLICT, room.name() + " is removed already.");
+        }
+        // Read after the lock: nobody can book the room now.
+        OffsetDateTime now = clock.instant().atOffset(ZoneOffset.UTC);
+        List<Long> toCome = database.sql("""
+                        SELECT id FROM booking
+                        WHERE room_id = :room AND cancelled_at IS NULL AND starts_at > :now
+                        ORDER BY id
+                        FOR NO KEY UPDATE
+                        """)
+                .param("room", id)
+                .param("now", now)
+                .query(Long.class)
+                .list();
+        if (confirmed.bookings() == null || confirmed.bookings() != toCome.size()) {
+            throw new AppException(HttpStatus.CONFLICT, "Nothing was removed. " + room.name() + " now has "
+                    + bookings(toCome.size()) + " to cancel. Check this and confirm again.");
+        }
+        for (long booking : toCome) {
+            database.sql("UPDATE booking SET cancelled_at = :now, cancel_reason = 'room_removed' WHERE id = :id")
+                    .param("now", now)
+                    .param("id", booking)
+                    .update();
+        }
+        database.sql("UPDATE room SET removed_at = :now WHERE id = :id")
+                .param("now", now)
+                .param("id", id)
+                .update();
+        return new Removed(room.name() + " is removed. " + bookings(toCome.size()) + " cancelled.");
+    }
+
+    private static String bookings(int count) {
+        return count + (count == 1 ? " booking" : " bookings");
     }
 
     private static int size(BigDecimal given) {

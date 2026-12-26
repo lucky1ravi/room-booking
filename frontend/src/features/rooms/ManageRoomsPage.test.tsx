@@ -56,4 +56,41 @@ describe("manage rooms", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Enter the room name. No room was added.");
     expect(sent).toEqual([{ name: "", size: null }]);
   });
+
+  it("asks again with the new number, and then removes the room", async () => {
+    // jsdom has no dialogs.
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    let rooms = [NEEM];
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn((path: string, init: RequestInit) => {
+      if (path !== "/api/rooms/1/remove") {
+        return Promise.resolve(new Response(JSON.stringify(rooms)));
+      }
+      sent.push(JSON.parse(init.body as string));
+      if (sent.length === 1) {
+        rooms = [{ ...NEEM, futureBookings: 2 }];
+        return Promise.resolve(new Response(JSON.stringify({ detail: "Nothing was removed." }), { status: 409 }));
+      }
+      rooms = [];
+      return Promise.resolve(new Response(JSON.stringify({ message: "Neem is removed. 2 bookings cancelled." })));
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ManageRoomsPage />
+      </QueryClientProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Remove Neem" }));
+    expect(screen.getByText("1 booking will be cancelled.")).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, remove Neem" }));
+    expect(await screen.findByText("2 bookings will be cancelled.")).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toBe("Nothing was removed.");
+    await userEvent.click(screen.getByRole("button", { name: "Yes, remove Neem" }));
+
+    expect((await screen.findByRole("status")).textContent).toBe("Neem is removed. 2 bookings cancelled.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent).toEqual([{ bookings: 1 }, { bookings: 2 }]);
+  });
 });

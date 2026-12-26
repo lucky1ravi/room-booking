@@ -4,6 +4,8 @@ const LOOKS = {
   main: "bg-brand text-white hover:bg-brand-dark",
   /** For what takes something away. */
   danger: "border border-danger bg-white text-danger",
+  /** For the yes that takes it away. */
+  confirm: "border border-danger bg-danger text-white",
 };
 
 export function Button({
