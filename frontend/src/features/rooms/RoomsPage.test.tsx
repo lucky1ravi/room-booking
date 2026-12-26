@@ -9,6 +9,7 @@ const TODAY = {
   today: "2026-12-25",
   lastDay: "2027-01-08",
   now: "10:15",
+  firstStart: "10:30",
   rooms: [{ id: 1, name: "Neem", size: 4, bookings: [] }],
 };
 
@@ -56,6 +57,35 @@ describe("the rooms for a day", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Sat 26 Dec could not be loaded.");
     expect(screen.queryByRole("heading", { name: "Neem" })).toBeNull();
     expect(screen.queryByText("Free")).toBeNull();
+  });
+
+  it("offers no time today that has started, and all of them tomorrow", async () => {
+    open(() => ok(TODAY));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Book Neem" }));
+    expect(screen.getByText("Before 10:30")).toBeDefined();
+    const first = () => (screen.getByLabelText("Start") as HTMLSelectElement).options[0]?.value;
+    expect(first()).toBe("10:30");
+    await user.selectOptions(screen.getByLabelText("Booking day"), "2026-12-26");
+    expect(first()).toBe("08:00");
+    await user.selectOptions(screen.getByLabelText("Booking day"), "2026-12-25");
+    expect(first()).toBe("10:30");
+  });
+
+  it("offers no booking today once the last start has passed", async () => {
+    open(() => ok({ ...TODAY, now: "19:40", firstStart: "20:00" }));
+    expect(await screen.findByText("No free time left")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Book Neem" })).toBeNull();
+  });
+
+  it("goes to today when the address names a day that can't be booked", async () => {
+    window.history.replaceState(null, "", "/?day=2026-12-01");
+    open((path) =>
+      path.endsWith("today")
+        ? ok(TODAY)
+        : Promise.resolve(new Response('{"detail":"Not that day."}', { status: 400 })),
+    );
+    expect(await screen.findByRole("heading", { name: "Neem" })).toBeDefined();
   });
 
   async function fillIn(post: () => Promise<Response>) {

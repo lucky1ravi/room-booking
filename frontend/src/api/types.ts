@@ -27,6 +27,8 @@ export interface Day {
   today: string;
   lastDay: string;
   now: string;
+  /** The first start today that hasn't passed; "20:00" when there is none. */
+  firstStart: string;
   rooms: Room[];
 }
 

@@ -12,8 +12,12 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -23,12 +27,54 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 
 class BookingControllerTest extends ApiTest {
 
     private static final LocalDate DAY = LocalDate.parse("2030-03-04");
+    /** 10:15 in India on the Friday before DAY. A test may move it, and it is put back. */
+    private static final Instant NOW = Instant.parse("2030-03-01T04:45:00Z");
+    private static final SetClock CLOCK = new SetClock();
+
+    private static class SetClock extends Clock {
+
+        private volatile Instant now = NOW;
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(now, zone);
+        }
+    }
+
+    @TestConfiguration
+    static class TheTime {
+
+        @Bean
+        @Primary
+        Clock setClock() {
+            return CLOCK;
+        }
+    }
+
+    @AfterEach
+    void putTheClockBack() {
+        CLOCK.now = NOW;
+    }
 
     @Autowired
     private BookingController bookings;
@@ -126,6 +172,69 @@ class BookingControllerTest extends ApiTest {
                     .hasMessage("That time is taken.");
         }
         assertThat(saved(room)).isEqualTo(1);
+    }
+
+    private static BookingController.NewBooking at(long room, String day, String start, String end) {
+        return new BookingController.NewBooking(room, LocalDate.parse(day), LocalTime.parse(start),
+                LocalTime.parse(end), "Plan");
+    }
+
+    @Test
+    void atQuarterPastTenATenOClockStartIsRefusedAndHalfPastIsBooked() {
+        long room = room();
+        SignedInUser person = staff();
+
+        assertThatThrownBy(() -> bookings.book(at(room, "2030-03-01", "10:00", "11:00"), person))
+                .hasMessage("10:00 today has already started. Pick 10:30 or later.");
+        bookings.book(at(room, "2030-03-01", "10:30", "11:00"), person);
+
+        assertThat(saved(room)).isEqualTo(1);
+    }
+
+    @Test
+    void theLastDayIsTheFourteenthAndNoDayBeforeToday() {
+        long room = room();
+        SignedInUser person = staff();
+
+        for (String day : new String[] {"2030-02-28", "2030-03-16"}) {
+            assertThatThrownBy(() -> bookings.book(at(room, day, "11:00", "12:00"), person))
+                    .hasMessage("You can book today and the next 14 days, up to Fri 15 Mar.");
+        }
+        bookings.book(at(room, "2030-03-15", "11:00", "12:00"), person);
+
+        assertThat(saved(room)).isEqualTo(1);
+    }
+
+    @Test
+    void theTimeIsReadAfterTheLocks() throws Exception {
+        long room = room();
+        SignedInUser person = staff();
+        try (Connection other = DriverManager.getConnection(
+                "jdbc:postgresql://localhost:" + databasePort() + "/postgres", "postgres", "postgres");
+                Statement lock = other.createStatement()) {
+            other.setAutoCommit(false);
+            lock.execute("SELECT id FROM room WHERE id = " + room + " FOR UPDATE");
+
+            // 10:30 is still to come when the call is made.
+            CompletableFuture<BookingController.Booked> call = CompletableFuture.supplyAsync(
+                    () -> bookings.book(at(room, "2030-03-01", "10:30", "11:00"), person));
+            waitUntilACallWaits();
+            CLOCK.now = NOW.plusSeconds(15 * 60);
+            other.commit();
+
+            assertThatThrownBy(() -> call.get(30, TimeUnit.SECONDS))
+                    .cause()
+                    .hasMessage("10:30 today has already started. Pick 11:00 or later.");
+        }
+        assertThat(saved(room)).isZero();
+    }
+
+    @Test
+    void theFirstOpenStartIsTheNextHalfHourWithinTheOpeningHours() {
+        assertThat(BookingController.firstOpenStart(LocalTime.parse("00:10"))).hasToString("08:00");
+        assertThat(BookingController.firstOpenStart(LocalTime.parse("08:00"))).hasToString("08:30");
+        assertThat(BookingController.firstOpenStart(LocalTime.parse("09:59:59"))).hasToString("10:00");
+        assertThat(BookingController.firstOpenStart(LocalTime.parse("23:45"))).hasToString("20:00");
     }
 
     private void waitUntilACallWaits() throws InterruptedException, SQLException {

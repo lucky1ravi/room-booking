@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { get } from "../../api/client";
+import { ApiError, get } from "../../api/client";
 import type { Day } from "../../api/types";
 import { Button } from "../../components/Button";
 import { BookingDialog, type Made } from "./BookingDialog";
-import { dayName, daysFrom } from "./days";
-import { RoomCard } from "./RoomCard";
+import { dayName, daysFrom, minutes } from "./days";
+import { OPENS, RoomCard } from "./RoomCard";
 
 /** The day in the page's address, such as /?day=2026-12-26, or today. */
 function dayInAddress(): string {
@@ -23,13 +23,17 @@ export function RoomsPage() {
   const day = useQuery({
     queryKey: ["day", picked],
     queryFn: async () => {
-      const found = await get<Day>(`/api/days/${picked}`);
-      setCalendar({ today: found.today, lastDay: found.lastDay });
-      // An old address may name a day that can't be picked any more.
-      if (found.day < found.today || found.day > found.lastDay) {
-        setPicked("today");
+      try {
+        const found = await get<Day>(`/api/days/${picked}`);
+        setCalendar({ today: found.today, lastDay: found.lastDay });
+        return found;
+      } catch (error) {
+        // An old address may name a day that can't be picked any more.
+        if (picked !== "today" && error instanceof ApiError && error.status === 400) {
+          setPicked("today");
+        }
+        throw error;
       }
-      return found;
     },
     retry: false,
     // Nothing old is shown for a day, and a lost connection is an error, not a long wait.
@@ -76,6 +80,13 @@ export function RoomsPage() {
           </select>
         </div>
       )}
+      {calendar && (
+        <p className="mt-2 text-sm text-soft">
+          You can book today and the next 14 days, up to {dayName(calendar.lastDay)}.
+          <br />
+          Up to 2 hours at a time.
+        </p>
+      )}
       {made && (
         <p role="status" className="mt-3 rounded-md border border-brand/40 bg-tint px-3 py-2 wrap-anywhere">
           Booked {made.room}, {dayName(made.day)}, {made.start}–{made.end}: {made.title}
@@ -94,7 +105,14 @@ export function RoomsPage() {
           </Button>
         </div>
       )}
-      {found?.rooms.map((room) => <RoomCard key={room.id} room={room} onBook={() => open(room.id)} />)}
+      {found?.rooms.map((room) => (
+        <RoomCard
+          key={room.id}
+          room={room}
+          from={found.day === found.today ? minutes(found.firstStart) : OPENS}
+          onBook={() => open(room.id)}
+        />
+      ))}
       {found?.rooms.length === 0 && (
         <div className="mt-4 rounded-md border border-line bg-white p-4">
           <h2 className="text-lg font-semibold">No rooms yet</h2>
@@ -108,7 +126,7 @@ export function RoomsPage() {
           room={booking}
           day={shown}
           calendar={calendar}
-          now={day.data.now}
+          firstStart={day.data.firstStart}
           onBooked={booked}
           onClose={() => setBooking(undefined)}
         />

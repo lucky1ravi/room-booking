@@ -5,7 +5,10 @@ import static com.wissen.product.config.TimeConfig.OFFICE;
 
 import com.wissen.product.auth.SignedInUser;
 import com.wissen.product.web.AppException;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -26,6 +29,7 @@ class BookingController {
     private static final LocalTime CLOSES = LocalTime.of(20, 0);
     private static final int STEP_MINUTES = 30;
     private static final int LONGEST_TITLE = 100;
+    private static final Duration LONGEST_BOOKING = Duration.ofHours(2);
 
     record NewBooking(Long room, LocalDate day, LocalTime start, LocalTime end, String title) {
     }
@@ -37,9 +41,11 @@ class BookingController {
     }
 
     private final JdbcClient database;
+    private final Clock clock;
 
-    BookingController(JdbcClient database) {
+    BookingController(JdbcClient database, Clock clock) {
         this.database = database;
+        this.clock = clock;
     }
 
     /**
@@ -63,6 +69,8 @@ class BookingController {
         if (same.isPresent()) {
             return new Booked(same.get());
         }
+        // Read after the locks: the wait for them may have taken this call past the start.
+        checkStillToCome(wanted.day(), wanted.start(), LocalDateTime.ofInstant(clock.instant(), OFFICE));
         if (room.isEmpty() || !room.get().inUse()) {
             throw new AppException(HttpStatus.CONFLICT, "That room was removed by the office manager.");
         }
@@ -164,6 +172,34 @@ class BookingController {
         if (!end.isAfter(start)) {
             throw refused("The end must be after the start.");
         }
+        if (Duration.between(start, end).compareTo(LONGEST_BOOKING) > 0) {
+            throw refused("The limit is " + LONGEST_BOOKING.toHours() + " hours for one booking.");
+        }
+    }
+
+    /** Refuses a day that can't be booked, and a time today that has started. */
+    private static void checkStillToCome(LocalDate day, LocalTime start, LocalDateTime now) {
+        DayController.checkDay(day, now.toLocalDate());
+        if (day.equals(now.toLocalDate()) && !start.isAfter(now.toLocalTime())) {
+            LocalTime next = firstOpenStart(now.toLocalTime());
+            throw refused(start + " today has already started. "
+                    + (next.isBefore(CLOSES) ? "Pick " + next + " or later." : "Pick another day."));
+        }
+    }
+
+    /**
+     * The first start of a day that is still to come at this time: a start has passed when it is
+     * now or earlier. {@code CLOSES} or later means that there is none.
+     */
+    static LocalTime firstOpenStart(LocalTime now) {
+        if (now.isBefore(OPENS)) {
+            return OPENS;
+        }
+        if (!now.isBefore(CLOSES)) {
+            return CLOSES;
+        }
+        int minutes = now.getHour() * 60 + now.getMinute();
+        return LocalTime.MIN.plusMinutes((minutes / STEP_MINUTES + 1L) * STEP_MINUTES);
     }
 
     private static boolean onAStep(LocalTime time) {
