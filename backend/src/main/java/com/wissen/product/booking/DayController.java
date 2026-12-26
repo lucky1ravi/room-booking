@@ -82,7 +82,8 @@ class DayController {
                         Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
     }
 
-    private static String time(OffsetDateTime moment) {
+    /** A moment as the office's clock shows it. */
+    static String time(OffsetDateTime moment) {
         return moment.atZoneSameInstant(OFFICE).format(TIME);
     }
 }

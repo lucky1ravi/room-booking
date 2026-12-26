@@ -1,5 +1,6 @@
 package com.wissen.product.booking;
 
+import static com.wissen.product.booking.DayController.time;
 import static com.wissen.product.config.TimeConfig.OFFICE;
 
 import com.wissen.product.auth.SignedInUser;
@@ -7,9 +8,12 @@ import com.wissen.product.web.AppException;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.util.Optional;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,12 +33,20 @@ class BookingController {
     record Booked(long id) {
     }
 
+    private record Room(String name, boolean inUse) {
+    }
+
     private final JdbcClient database;
 
     BookingController(JdbcClient database) {
         this.database = database;
     }
 
+    /**
+     * Bookings of a room are made one by one: the person is locked, then the room, always in this
+     * order, and what is there is read after the locks.
+     */
+    @Transactional
     @PostMapping("/api/bookings")
     Booked book(@RequestBody NewBooking wanted, @AuthenticationPrincipal SignedInUser person) {
         if (wanted.room() == null || wanted.day() == null || wanted.start() == null || wanted.end() == null) {
@@ -42,26 +54,90 @@ class BookingController {
         }
         String title = title(wanted.title());
         checkTimes(wanted.start(), wanted.end());
-        boolean inUse = database.sql("SELECT EXISTS (SELECT 1 FROM room WHERE id = :id AND removed_at IS NULL)")
-                .param("id", wanted.room())
-                .query(Boolean.class)
-                .single();
-        if (!inUse) {
+        OffsetDateTime start = moment(wanted.day(), wanted.start());
+        OffsetDateTime end = moment(wanted.day(), wanted.end());
+        lockPerson(person.id());
+        Optional<Room> room = lockRoom(wanted.room());
+        // Book pressed twice, or tried again: the answer is the booking that is there.
+        Optional<Long> same = sameBooking(wanted.room(), person.id(), title, start, end);
+        if (same.isPresent()) {
+            return new Booked(same.get());
+        }
+        if (room.isEmpty() || !room.get().inUse()) {
             throw new AppException(HttpStatus.CONFLICT, "That room was removed by the office manager.");
         }
-        long id = database.sql("""
-                        INSERT INTO booking (room_id, user_id, title, starts_at, ends_at)
-                        VALUES (:room, :person, :title, :start, :end)
-                        RETURNING id
-                        """)
-                .param("room", wanted.room())
-                .param("person", person.id())
-                .param("title", title)
-                .param("start", moment(wanted.day(), wanted.start()))
-                .param("end", moment(wanted.day(), wanted.end()))
+        checkFree(wanted.room(), room.get().name(), start, end);
+        try {
+            return new Booked(database.sql("""
+                            INSERT INTO booking (room_id, user_id, title, starts_at, ends_at)
+                            VALUES (:room, :person, :title, :start, :end)
+                            RETURNING id
+                            """)
+                    .param("room", wanted.room())
+                    .param("person", person.id())
+                    .param("title", title)
+                    .param("start", start)
+                    .param("end", end)
+                    .query(Long.class)
+                    .single());
+        } catch (DataIntegrityViolationException refusal) {
+            // The database's own guard, for a booking that was saved without the lock on the room.
+            String why = refusal.getMostSpecificCause().getMessage();
+            if (why != null && why.contains("booking_no_overlap")) {
+                throw new AppException(HttpStatus.CONFLICT, "That time is taken.");
+            }
+            throw refusal;
+        }
+    }
+
+    private void lockPerson(long person) {
+        database.sql("SELECT id FROM app_user WHERE id = :id FOR NO KEY UPDATE")
+                .param("id", person)
                 .query(Long.class)
                 .single();
-        return new Booked(id);
+    }
+
+    private Optional<Room> lockRoom(long room) {
+        return database.sql("SELECT name, removed_at IS NULL AS in_use FROM room WHERE id = :id FOR NO KEY UPDATE")
+                .param("id", room)
+                .query((row, number) -> new Room(row.getString("name"), row.getBoolean("in_use")))
+                .optional();
+    }
+
+    private Optional<Long> sameBooking(long room, long person, String title, OffsetDateTime start,
+            OffsetDateTime end) {
+        return database.sql("""
+                        SELECT id FROM booking
+                        WHERE room_id = :room AND user_id = :person AND title = :title
+                          AND starts_at = :start AND ends_at = :end AND cancelled_at IS NULL
+                        """)
+                .param("room", room)
+                .param("person", person)
+                .param("title", title)
+                .param("start", start)
+                .param("end", end)
+                .query(Long.class)
+                .optional();
+    }
+
+    /** Refuses a time that overlaps a booking. One may start when another ends. */
+    private void checkFree(long room, String name, OffsetDateTime start, OffsetDateTime end) {
+        database.sql("""
+                        SELECT starts_at, ends_at FROM booking
+                        WHERE room_id = :room AND cancelled_at IS NULL AND starts_at < :end AND ends_at > :start
+                        ORDER BY starts_at
+                        LIMIT 1
+                        """)
+                .param("room", room)
+                .param("start", start)
+                .param("end", end)
+                .query((row, number) -> "That time is taken: " + name + " is booked "
+                        + time(row.getObject("starts_at", OffsetDateTime.class)) + "–"
+                        + time(row.getObject("ends_at", OffsetDateTime.class)) + ".")
+                .optional()
+                .ifPresent(taken -> {
+                    throw new AppException(HttpStatus.CONFLICT, taken);
+                });
     }
 
     private static String title(String given) {
