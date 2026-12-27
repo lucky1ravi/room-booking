@@ -15,6 +15,8 @@ function dayInAddress(): string {
 }
 
 export function RoomsPage({ manager = false }: { manager?: boolean }) {
+  // Only for the words on the screen: the server holds each person to their limit.
+  const longestHours = manager ? 3 : 2;
   const [picked, setPicked] = useState(dayInAddress);
   // Kept while another day loads or fails, so that a day can still be picked.
   const [calendar, setCalendar] = useState<{ today: string; lastDay: string }>();
@@ -98,7 +100,7 @@ export function RoomsPage({ manager = false }: { manager?: boolean }) {
         <p className="mt-2 text-sm text-soft">
           You can book today and the next 14 days, up to {dayName(calendar.lastDay)}.
           <br />
-          Up to 2 hours at a time, at most 3 bookings to come.
+          Up to {longestHours} hours at a time, at most 3 bookings to come.
         </p>
       )}
       {made && (
@@ -149,6 +151,7 @@ export function RoomsPage({ manager = false }: { manager?: boolean }) {
           calendar={calendar}
           firstStart={day.data.firstStart}
           toCome={day.data.toCome}
+          longestHours={longestHours}
           onBooked={booked}
           onClose={() => setBooking(undefined)}
         />
