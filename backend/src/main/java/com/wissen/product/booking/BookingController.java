@@ -3,6 +3,7 @@ package com.wissen.product.booking;
 import static com.wissen.product.booking.DayController.time;
 import static com.wissen.product.config.TimeConfig.OFFICE;
 
+import com.wissen.product.account.Role;
 import com.wissen.product.auth.SignedInUser;
 import com.wissen.product.web.AppException;
 import java.time.Clock;
@@ -31,7 +32,9 @@ class BookingController {
     private static final LocalTime CLOSES = LocalTime.of(20, 0);
     private static final int STEP_MINUTES = 30;
     private static final int LONGEST_TITLE = 100;
-    private static final Duration LONGEST_BOOKING = Duration.ofHours(2);
+    private static final Duration LONGEST_FOR_STAFF = Duration.ofHours(2);
+    // The database takes up to 3 hours from anyone: only this class holds staff to 2.
+    private static final Duration LONGEST_FOR_MANAGER = Duration.ofHours(3);
     private static final int MOST_TO_COME = 3;
 
     record NewBooking(Long room, LocalDate day, LocalTime start, LocalTime end, String title) {
@@ -62,7 +65,7 @@ class BookingController {
             throw refused("Pick a room, a day, a start and an end.");
         }
         String title = title(wanted.title());
-        checkTimes(wanted.start(), wanted.end());
+        checkTimes(wanted.start(), wanted.end(), person.role());
         OffsetDateTime start = moment(wanted.day(), wanted.start());
         OffsetDateTime end = moment(wanted.day(), wanted.end());
         lockPerson(person.id());
@@ -192,7 +195,7 @@ class BookingController {
         return title;
     }
 
-    private static void checkTimes(LocalTime start, LocalTime end) {
+    private static void checkTimes(LocalTime start, LocalTime end, Role role) {
         if (!onAStep(start) || !onAStep(end)) {
             throw refused("Times go in steps of 30 minutes.");
         }
@@ -202,8 +205,9 @@ class BookingController {
         if (!end.isAfter(start)) {
             throw refused("The end must be after the start.");
         }
-        if (Duration.between(start, end).compareTo(LONGEST_BOOKING) > 0) {
-            throw refused("The limit is " + LONGEST_BOOKING.toHours() + " hours for one booking.");
+        Duration longest = role == Role.MANAGER ? LONGEST_FOR_MANAGER : LONGEST_FOR_STAFF;
+        if (Duration.between(start, end).compareTo(longest) > 0) {
+            throw refused("The limit is " + longest.toHours() + " hours for one booking.");
         }
     }
 

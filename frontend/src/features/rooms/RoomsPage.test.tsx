@@ -89,6 +89,16 @@ describe("the rooms for a day", () => {
     expect(await screen.findByRole("heading", { name: "Neem" })).toBeDefined();
   });
 
+  it.each([
+    ["staff", false, 2],
+    ["the office manager", true, 3],
+  ])("names the limit of %s on the screen and in the booking box", async (_who, manager, hours) => {
+    open(() => ok(TODAY), manager);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Book Neem" }));
+    expect(screen.getByText(new RegExp(`Up to ${hours} hours at a time`))).toBeDefined();
+    expect(screen.getByText(new RegExp(`At most ${hours} hours\\.`))).toBeDefined();
+  });
+
   async function fillIn(post: () => Promise<Response>) {
     open((path) => (path === "/api/bookings" ? post() : ok(TODAY)));
     const user = userEvent.setup();

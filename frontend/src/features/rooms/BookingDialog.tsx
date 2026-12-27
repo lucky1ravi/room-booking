@@ -28,6 +28,8 @@ interface Props {
   firstStart: string;
   /** How many bookings of my own are still to come. */
   toCome: number;
+  /** The longest booking that this person may make. */
+  longestHours: number;
   onBooked: (made: Made) => void;
   onClose: () => void;
 }
@@ -81,7 +83,7 @@ function times(first: number, last: number) {
   return all;
 }
 
-export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, onBooked, onClose }: Props) {
+export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, longestHours, onBooked, onClose }: Props) {
   const [pickedDay, setPickedDay] = useState(day);
   const open = minutes(firstStart);
   // Today is left out once its last start has passed.
@@ -185,7 +187,9 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, 
           </Choice>
         </div>
         <Field label="Title" name="title" autoComplete="off" />
-        <p className="text-sm text-soft">At most 2 hours. You have {toCome} of 3 bookings to come. India time (IST).</p>
+        <p className="text-sm text-soft">
+          At most {longestHours} hours. You have {toCome} of 3 bookings to come. India time (IST).
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={book.isPending}>
             Book room
