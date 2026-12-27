@@ -14,17 +14,8 @@ class RoomTablesTest extends ApiTest {
 
     @Test
     void aRoomCannotHaveTwoBookingsAtTheSameTime() {
-        String unique = UUID.randomUUID().toString();
-        long person = database.sql("""
-                        INSERT INTO app_user (name, email, password_hash, role)
-                        VALUES ('Test person', :email, 'not-a-real-hash', 'staff') RETURNING id""")
-                .param("email", unique + "@example.com")
-                .query(Long.class)
-                .single();
-        long room = database.sql("INSERT INTO room (name, size) VALUES (:name, 2) RETURNING id")
-                .param("name", unique)
-                .query(Long.class)
-                .single();
+        long person = person();
+        long room = room();
 
         book(room, person, "10:00", "11:00");
         book(room, person, "11:00", "12:00");
@@ -35,11 +26,66 @@ class RoomTablesTest extends ApiTest {
     }
 
     @Test
+    void aBookingMayBeThreeHours() {
+        long person = person();
+        book(room(), person, "10:00", "13:00");
+    }
+
+    @Test
+    void aBookingCannotBeLongerThanThreeHours() {
+        long person = person();
+        long room = room();
+
+        assertThatThrownBy(() -> book(room, person, "10:00", "13:30"))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("booking_length");
+    }
+
+    @Test
+    void aBookingCannotEndBeforeItStarts() {
+        long person = person();
+        long room = room();
+
+        // The overlap rule's range can't be built from such times, so either may speak first.
+        assertThatThrownBy(() -> book(room, person, "11:00", "10:00"))
+                .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void aCancelledBookingNeedsAReason() {
+        long person = person();
+        long room = room();
+        book(room, person, "10:00", "11:00");
+
+        assertThatThrownBy(() -> database.sql("UPDATE booking SET cancelled_at = now() WHERE room_id = :room")
+                .param("room", room)
+                .update())
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("booking_check1");
+    }
+
+    @Test
     void theAppCannotDeleteRooms() {
         assertThatThrownBy(() -> database.sql("DELETE FROM room").update())
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining("permission denied");
+    }
+
+    private long person() {
+        return database.sql("""
+                        INSERT INTO app_user (name, email, password_hash, role)
+                        VALUES ('Test person', :email, 'not-a-real-hash', 'staff') RETURNING id""")
+                .param("email", UUID.randomUUID() + "@example.com")
+                .query(Long.class)
+                .single();
+    }
+
+    private long room() {
+        return database.sql("INSERT INTO room (name, size) VALUES (:name, 2) RETURNING id")
+                .param("name", UUID.randomUUID().toString())
+                .query(Long.class)
+                .single();
     }
 
     private void book(long room, long person, String start, String end) {

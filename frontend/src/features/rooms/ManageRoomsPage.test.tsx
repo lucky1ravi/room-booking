@@ -45,7 +45,7 @@ describe("manage rooms", () => {
     expect((await screen.findByRole("status")).textContent).toBe(
       "Peepal is added, for 6 people. Everyone can book it now.",
     );
-    expect(sent).toEqual([{ name: "Peepal", size: 6 }]);
+    expect(sent).toEqual([{ name: "Peepal", size: 6, screen: false }]);
   });
 
   it("says why no room was added", async () => {
@@ -54,7 +54,7 @@ describe("manage rooms", () => {
     await fillIn("", "");
 
     expect((await screen.findByRole("alert")).textContent).toBe("Enter the room name. No room was added.");
-    expect(sent).toEqual([{ name: "", size: null }]);
+    expect(sent).toEqual([{ name: "", size: null, screen: false }]);
   });
 
   it("asks again with the new number, and then removes the room", async () => {

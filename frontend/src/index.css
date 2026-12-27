@@ -24,3 +24,8 @@ input,
 select {
   @apply w-full rounded border border-line bg-white px-3 py-2;
 }
+
+/* A tick box keeps its own small size, beside its label. */
+input[type="checkbox"] {
+  @apply size-5 shrink-0 p-0 accent-brand;
+}
