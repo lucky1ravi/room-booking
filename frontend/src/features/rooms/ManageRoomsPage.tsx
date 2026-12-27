@@ -6,6 +6,7 @@ import { Button } from "../../components/Button";
 import { Field } from "../../components/Field";
 import { Problem } from "../../components/Problem";
 import { RemoveRoomDialog, removalProblem, useRemoveRoom } from "./removeRoom";
+import { ScreenTag } from "./ScreenTag";
 
 /** A refusal means that nothing was saved. Any other failure doesn't tell. */
 function refusal(error: Error | null): Error | null {
@@ -26,6 +27,7 @@ function AddRoom() {
       return post<{ name: string; size: number }>("/api/rooms", {
         name: data.get("name"),
         size: size ? Number(size) : null,
+        screen: data.has("screen"),
       });
     },
     onSuccess: (_room, form) => form.reset(),
@@ -42,6 +44,10 @@ function AddRoom() {
       <h2 className="text-lg font-semibold">Add a room</h2>
       <Field label="Room name" name="name" autoComplete="off" />
       <Field label="Number of people" name="size" type="number" autoComplete="off" />
+      <label className="flex items-center gap-2">
+        <input type="checkbox" name="screen" />
+        Has a video screen
+      </label>
       <Problem error={refusal(add.error)} />
       {add.data && (
         <p role="status" className="rounded-md border border-brand/40 bg-tint px-3 py-2 wrap-anywhere">
@@ -89,7 +95,7 @@ export function ManageRoomsPage() {
             {rooms.data?.map((room) => (
               <li key={room.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
                 <span className="min-w-0 flex-1 basis-48 wrap-anywhere">
-                  <strong>{room.name}</strong>
+                  <strong>{room.name}</strong> {room.screen && <ScreenTag />}
                   <br />
                   <span className="text-sm text-soft">
                     For {people(room.size)} · {room.futureBookings}{" "}

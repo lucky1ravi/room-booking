@@ -34,7 +34,7 @@ class DayController {
             boolean started) {
     }
 
-    record Room(long id, String name, int size, List<Booking> bookings) {
+    record Room(long id, String name, int size, boolean screen, List<Booking> bookings) {
     }
 
     /** "firstStart" is the first start today that hasn't passed; "20:00" when there is none. */
@@ -81,9 +81,11 @@ class DayController {
     private Day day(LocalDate day, LocalDateTime now, SignedInUser person) {
         LocalDate today = now.toLocalDate();
         Map<Long, List<Booking>> bookings = bookingsOn(day, person.id(), now);
-        List<Room> rooms = database.sql("SELECT id, name, size FROM room WHERE removed_at IS NULL ORDER BY id")
+        List<Room> rooms = database.sql("""
+                        SELECT id, name, size, has_screen FROM room WHERE removed_at IS NULL ORDER BY id
+                        """)
                 .query((row, number) -> new Room(row.getLong("id"), row.getString("name"), row.getInt("size"),
-                        bookings.getOrDefault(row.getLong("id"), List.of())))
+                        row.getBoolean("has_screen"), bookings.getOrDefault(row.getLong("id"), List.of())))
                 .list();
         return new Day(day, today, today.plusDays(DAYS_AHEAD), now.format(TIME),
                 BookingController.firstOpenStart(now.toLocalTime()).format(TIME),

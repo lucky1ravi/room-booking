@@ -25,14 +25,15 @@ class RoomController {
     private static final BigDecimal LARGEST_SIZE = BigDecimal.valueOf(Integer.MAX_VALUE);
 
     /** The size comes as sent, so that 2.5 is refused and not cut to 2. */
-    record NewRoom(String name, BigDecimal size) {
+    record NewRoom(String name, BigDecimal size, Boolean screen) {
     }
 
-    record Room(long id, String name, int size) {
+    /** "screen" says whether the room has a video screen. */
+    record Room(long id, String name, int size, boolean screen) {
     }
 
     /** A room in use, with its bookings to come and whether one is going on now. */
-    record RoomInUse(long id, String name, int size, int futureBookings, boolean goingOn) {
+    record RoomInUse(long id, String name, int size, boolean screen, int futureBookings, boolean goingOn) {
     }
 
     /** How many bookings the manager was shown, and agreed to cancel. */
@@ -58,7 +59,7 @@ class RoomController {
     @GetMapping("/api/rooms")
     List<RoomInUse> inUse() {
         return database.sql("""
-                        SELECT r.id, r.name, r.size,
+                        SELECT r.id, r.name, r.size, r.has_screen,
                           count(b.id) FILTER (WHERE b.starts_at > :now) AS future_bookings,
                           count(b.id) FILTER (WHERE b.starts_at <= :now AND b.ends_at > :now) > 0 AS going_on
                         FROM room r LEFT JOIN booking b ON b.room_id = r.id AND b.cancelled_at IS NULL
@@ -68,7 +69,7 @@ class RoomController {
                         """)
                 .param("now", clock.instant().atOffset(ZoneOffset.UTC))
                 .query((row, number) -> new RoomInUse(row.getLong("id"), row.getString("name"), row.getInt("size"),
-                        row.getInt("future_bookings"), row.getBoolean("going_on")))
+                        row.getBoolean("has_screen"), row.getInt("future_bookings"), row.getBoolean("going_on")))
                 .list();
     }
 
@@ -76,13 +77,18 @@ class RoomController {
     Room add(@RequestBody NewRoom wanted) {
         String name = Input.text(wanted.name(), "room name", LONGEST_NAME);
         int size = size(wanted.size());
+        // Not said means no screen.
+        boolean screen = Boolean.TRUE.equals(wanted.screen());
         try {
-            long id = database.sql("INSERT INTO room (name, size) VALUES (:name, :size) RETURNING id")
+            long id = database.sql("""
+                            INSERT INTO room (name, size, has_screen) VALUES (:name, :size, :screen) RETURNING id
+                            """)
                     .param("name", name)
                     .param("size", size)
+                    .param("screen", screen)
                     .query(Long.class)
                     .single();
-            return new Room(id, name, size);
+            return new Room(id, name, size, screen);
         } catch (DuplicateKeyException taken) {
             throw new AppException(HttpStatus.CONFLICT, "There is a room with that name already.");
         }

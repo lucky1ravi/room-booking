@@ -19,6 +19,8 @@ export interface Room {
   id: number;
   name: string;
   size: number;
+  /** Whether the room has a video screen. */
+  screen: boolean;
   bookings: Booking[];
 }
 
@@ -40,6 +42,7 @@ export interface RoomInUse {
   id: number;
   name: string;
   size: number;
+  screen: boolean;
   futureBookings: number;
   goingOn: boolean;
 }

@@ -2,6 +2,7 @@ import type { Booking, Room } from "../../api/types";
 import { Button } from "../../components/Button";
 import { CancelButton, type Cancel } from "../bookings/cancel";
 import { clockTime, minutes } from "./days";
+import { ScreenTag } from "./ScreenTag";
 
 /** Rooms are booked between 08:00 and 20:00, in minutes after midnight. */
 export const OPENS = 8 * 60;
@@ -77,7 +78,7 @@ export function RoomCard({ room, from, onBook, cancel }: Props) {
         <div className="min-w-0">
           <h2 className="text-lg font-semibold">{room.name}</h2>
           <p className="text-sm text-soft">
-            For {room.size} {room.size === 1 ? "person" : "people"}
+            For {room.size} {room.size === 1 ? "person" : "people"} {room.screen && <ScreenTag />}
           </p>
         </div>
         {free.length > 0 ? (
