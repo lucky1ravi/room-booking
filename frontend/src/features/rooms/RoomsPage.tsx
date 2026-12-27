@@ -57,6 +57,8 @@ export function RoomsPage({ manager = false }: { manager?: boolean }) {
     setMade(undefined);
     cancel.reset();
     setBooking(room);
+    // A booking may have been made or cancelled elsewhere. The box opens without waiting for it.
+    void day.refetch();
   };
   const booked = (done: Made) => {
     setBooking(undefined);

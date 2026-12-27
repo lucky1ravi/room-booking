@@ -9,6 +9,7 @@ import { clockTime, dayName, daysFrom, minutes } from "./days";
 import { CLOSES, OPENS } from "./RoomCard";
 
 const STEP = 30;
+const LIMIT_REACHED = "You already have 3 bookings to come. Cancel one in My bookings to book another.";
 
 /** What was booked, to say so on the screen. */
 export interface Made {
@@ -119,6 +120,8 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, 
     },
     networkMode: "always",
   });
+  // Only before a try: after one, its answer counts, and a lost booking can be sent again.
+  const full = book.isIdle && toCome >= 3;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -151,7 +154,7 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, 
         <h2 id="booking-heading" className="text-lg font-semibold">
           Book a room
         </h2>
-        <Problem error={problem(book.error)} />
+        <Problem error={full ? new Error(LIMIT_REACHED) : problem(book.error)} />
         <Choice
           label="Room"
           name="room"
@@ -188,10 +191,10 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, 
         </div>
         <Field label="Title" name="title" autoComplete="off" />
         <p className="text-sm text-soft">
-          At most {longestHours} hours. You have {toCome} of 3 bookings to come. India time (IST).
+          At most {longestHours} hours.{!full && ` You have ${toCome} of 3 bookings to come.`} India time (IST).
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={book.isPending}>
+          <Button type="submit" disabled={full || book.isPending}>
             Book room
           </Button>
           <button

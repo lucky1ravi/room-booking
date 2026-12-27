@@ -143,7 +143,7 @@ describe("the rooms for a day", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("The connection was lost");
     expect(screen.getByRole("button", { name: "Book room" }).hasAttribute("disabled")).toBe(false);
     expect(screen.getByRole("button", { name: "Close" }).hasAttribute("disabled")).toBe(false);
-    expect(loads).toBe(2);
+    expect(loads).toBe(3);
   });
 
   it("gives the server's reason for a refusal", async () => {
