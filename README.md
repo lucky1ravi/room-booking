@@ -6,7 +6,7 @@ A small web app for an office to book meeting rooms. Staff see the rooms for a d
 
 You need Docker.
 
-1. Copy `.env.example` to `.env` and fill it in. `FIRST_ADMIN_EMAIL` and `FIRST_ADMIN_PASSWORD` (at least 8 characters) make the first office manager. `compose.yaml` still asks for `APP_SECRET_KEY`, although the app no longer uses it.
+1. Copy `.env.example` to `.env` and fill it in. `FIRST_ADMIN_EMAIL` and `FIRST_ADMIN_PASSWORD` (at least 8 characters) make the first office manager.
 2. `docker compose up --build`
 3. Open http://localhost:8080 and sign in with the manager's email and password.
 
