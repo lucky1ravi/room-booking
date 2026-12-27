@@ -28,10 +28,8 @@ services:
       DB_OWNER_USER: owner
       DB_OWNER_PASSWORD: ${DB_OWNER_PASSWORD}
       DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set it in .env}
-      APP_SECRET_KEY: ${APP_SECRET_KEY:?set it in .env}
       # Only because this runs without HTTPS, on your own computer.
       COOKIE_SECURE: "false"
-      FIRST_COMPANY: ${FIRST_COMPANY:-My company}
       FIRST_ADMIN_EMAIL: ${FIRST_ADMIN_EMAIL}
       FIRST_ADMIN_PASSWORD: ${FIRST_ADMIN_PASSWORD}
 
