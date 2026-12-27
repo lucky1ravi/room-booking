@@ -43,8 +43,9 @@ export function Layout({ me, onSignOut, children }: Props) {
               );
             })}
           </nav>
-          <span className="flex flex-wrap items-center gap-2 text-sm text-soft">
-            <span>
+          <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-soft">
+            {/* A long name without spaces breaks, so that the screen doesn't scroll sideways. */}
+            <span className="min-w-0 wrap-anywhere">
               {me.name}
               {me.role === "manager" && " (office manager)"}
             </span>
