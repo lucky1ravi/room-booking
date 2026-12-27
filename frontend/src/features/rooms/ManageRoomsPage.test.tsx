@@ -93,4 +93,30 @@ describe("manage rooms", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(sent).toEqual([{ bookings: 1 }, { bookings: 2 }]);
   });
+
+  it("says saved when the answer got lost but the list has the change, until the next action", async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    let rooms = [{ ...NEEM, screen: false }];
+    vi.stubGlobal("fetch", vi.fn((_path: string, init: RequestInit) => {
+      if (init.method !== "POST") {
+        return Promise.resolve(new Response(JSON.stringify(rooms)));
+      }
+      rooms = [{ ...NEEM, screen: true }];
+      return Promise.reject(new TypeError("offline"));
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ManageRoomsPage />
+      </QueryClientProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Add screen to Neem" }));
+
+    expect((await screen.findByRole("status")).textContent).toBe("Saved. Neem now has a video screen.");
+    expect(screen.getByRole("button", { name: "Take screen off Neem" })).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "Remove Neem" }));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
 });

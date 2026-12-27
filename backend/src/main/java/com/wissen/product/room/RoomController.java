@@ -36,12 +36,16 @@ class RoomController {
     record RoomInUse(long id, String name, int size, boolean screen, int futureBookings, boolean goingOn) {
     }
 
+    /** Whether the room is to have a video screen. */
+    record ScreenWanted(Boolean screen) {
+    }
+
     /** How many bookings the manager was shown, and agreed to cancel. */
     record Confirmed(Integer bookings) {
     }
 
     /** What to say on the screen. */
-    record Removed(String message) {
+    record Done(String message) {
     }
 
     private record Found(String name, boolean removed) {
@@ -94,13 +98,30 @@ class RoomController {
         }
     }
 
+    /** Sets what was sent and never flips it, so that sending it twice does no harm. */
+    @PostMapping("/api/rooms/{id}/screen")
+    Done setScreen(@PathVariable long id, @RequestBody ScreenWanted wanted) {
+        if (wanted.screen() == null) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Say whether the room has a video screen.");
+        }
+        String name = database.sql("""
+                        UPDATE room SET has_screen = :screen WHERE id = :id AND removed_at IS NULL RETURNING name
+                        """)
+                .param("screen", wanted.screen())
+                .param("id", id)
+                .query(String.class)
+                .optional()
+                .orElseThrow(() -> whyUnchanged(id));
+        return new Done("Saved. " + name + (wanted.screen() ? " now has" : " no longer has") + " a video screen.");
+    }
+
     /**
      * The room is locked, then its bookings to come, in the order of their numbers. The room is only marked
      * as removed. Bookings that have started are left as they are.
      */
     @Transactional
     @PostMapping("/api/rooms/{id}/remove")
-    Removed remove(@PathVariable long id, @RequestBody Confirmed confirmed) {
+    Done remove(@PathVariable long id, @RequestBody Confirmed confirmed) {
         Found room = database.sql("""
                         SELECT name, removed_at IS NOT NULL AS removed FROM room WHERE id = :id FOR NO KEY UPDATE
                         """)
@@ -137,7 +158,17 @@ class RoomController {
                 .param("now", now)
                 .param("id", id)
                 .update();
-        return new Removed(room.name() + " is removed. " + bookings(toCome.size()) + " cancelled.");
+        return new Done(room.name() + " is removed. " + bookings(toCome.size()) + " cancelled.");
+    }
+
+    /** A room is never deleted or brought back, so one that wasn't changed is missing or removed. */
+    private AppException whyUnchanged(long id) {
+        return database.sql("SELECT name FROM room WHERE id = :id")
+                .param("id", id)
+                .query(String.class)
+                .optional()
+                .map(name -> new AppException(HttpStatus.CONFLICT, name + " has been removed."))
+                .orElseGet(() -> new AppException(HttpStatus.NOT_FOUND, "There is no such room."));
     }
 
     private static String bookings(int count) {
