@@ -19,6 +19,8 @@ export async function addRecords(api) {
   const next = new Date(`${today}T00:00:00Z`);
   next.setUTCDate(next.getUTCDate() + 1);
   const day = next.toISOString().slice(0, 10);
+  // One room with a screen, so that the pictures show both kinds.
+  await api("POST", `/api/rooms/${rooms[0].id}/screen`, { screen: true });
   for (const [room, start, end, title] of [
     [rooms[0], "10:00", "11:00", "Sprint check-in"],
     [rooms[1], "15:00", "17:00", "Year-end all-hands: results, thank-yous and plans for the new year"],

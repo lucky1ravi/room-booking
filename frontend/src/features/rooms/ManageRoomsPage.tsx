@@ -5,6 +5,7 @@ import type { RoomInUse } from "../../api/types";
 import { Button } from "../../components/Button";
 import { Field } from "../../components/Field";
 import { Problem } from "../../components/Problem";
+import { useChangeScreen } from "./changeScreen";
 import { RemoveRoomDialog, removalProblem, useRemoveRoom } from "./removeRoom";
 import { ScreenTag } from "./ScreenTag";
 
@@ -18,9 +19,9 @@ function refusal(error: Error | null): Error | null {
 
 const people = (size: number) => `${size} ${size === 1 ? "person" : "people"}`;
 
-function AddRoom() {
+function useAddRoom() {
   const queries = useQueryClient();
-  const add = useMutation({
+  return useMutation({
     mutationFn: (form: HTMLFormElement) => {
       const data = new FormData(form);
       const size = data.get("size");
@@ -34,8 +35,18 @@ function AddRoom() {
     onSettled: () => queries.invalidateQueries({ queryKey: ["rooms"] }),
     networkMode: "always",
   });
+}
+
+interface AddRoomProps {
+  add: ReturnType<typeof useAddRoom>;
+  /** Called before the room is sent. */
+  onAdd: () => void;
+}
+
+function AddRoom({ add, onAdd }: AddRoomProps) {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    onAdd();
     add.mutate(event.currentTarget);
   };
   return (
@@ -73,14 +84,24 @@ export function ManageRoomsPage() {
   const remove = useRemoveRoom(() => setAsked(undefined));
   // Gone from the list means that there is nothing left to ask.
   const room = rooms.data?.find((one) => one.id === asked);
+  const add = useAddRoom();
+  const change = useChangeScreen();
+  // A new action clears the last message. A call still running keeps its place, so its answer shows.
+  const clearMessages = () => [add, remove, change].forEach((call) => call.isPending || call.reset());
   const ask = (id: number) => {
-    remove.reset();
+    clearMessages();
     setAsked(id);
   };
   return (
     <>
       <h1 className="text-2xl font-semibold">Manage rooms</h1>
       {!room && <Problem error={removalProblem(remove.error)} />}
+      <Problem error={change.error} />
+      {change.data && (
+        <p role="status" className="mt-3 rounded-md border border-brand/40 bg-tint px-3 py-2 wrap-anywhere">
+          {change.data}
+        </p>
+      )}
       {remove.data && (
         <p role="status" className="mt-3 rounded-md border border-brand/40 bg-tint px-3 py-2 wrap-anywhere">
           {remove.data.message}
@@ -102,14 +123,28 @@ export function ManageRoomsPage() {
                     {room.futureBookings === 1 ? "booking" : "bookings"} to come
                   </span>
                 </span>
-                <Button type="button" look="danger" aria-label={`Remove ${room.name}`} onClick={() => ask(room.id)}>
-                  Remove
-                </Button>
+                <span className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    look="plain"
+                    aria-label={room.screen ? `Take screen off ${room.name}` : `Add screen to ${room.name}`}
+                    disabled={change.isPending}
+                    onClick={() => {
+                      clearMessages();
+                      change.mutate({ room, wanted: !room.screen });
+                    }}
+                  >
+                    {room.screen ? "Take screen off" : "Add screen"}
+                  </Button>
+                  <Button type="button" look="danger" aria-label={`Remove ${room.name}`} onClick={() => ask(room.id)}>
+                    Remove
+                  </Button>
+                </span>
               </li>
             ))}
           </ul>
         </div>
-        <AddRoom />
+        <AddRoom add={add} onAdd={clearMessages} />
       </div>
       {room && <RemoveRoomDialog room={room} remove={remove} onClose={() => setAsked(undefined)} />}
     </>
