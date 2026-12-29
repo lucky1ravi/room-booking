@@ -29,3 +29,17 @@ resource "aws_secretsmanager_secret_version" "app" {
   secret_id     = aws_secretsmanager_secret.app[each.key].id
   secret_string = each.value
 }
+
+# Bench Tracker's key for /api/apps/. A person puts the real value in; Terraform writes
+# only "not-set" (too short to count as a key) and never reads it, so the state never
+# holds it. Never raise the version: that would overwrite the real key.
+resource "aws_secretsmanager_secret" "benchtracker_key" {
+  name                    = "${local.name}/APPS_BENCHTRACKER_KEY"
+  recovery_window_in_days = var.environment == "production" ? 30 : 0
+}
+
+resource "aws_secretsmanager_secret_version" "benchtracker_key" {
+  secret_id                = aws_secretsmanager_secret.benchtracker_key.id
+  secret_string_wo         = "not-set"
+  secret_string_wo_version = 1
+}

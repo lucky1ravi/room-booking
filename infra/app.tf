@@ -42,7 +42,11 @@ resource "aws_iam_role_policy_attachment" "execution" {
 data "aws_iam_policy_document" "read_secrets" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat([for secret in aws_secretsmanager_secret.app : secret.arn], values(var.extra_secrets))
+    resources = concat(
+      [for secret in aws_secretsmanager_secret.app : secret.arn],
+      [aws_secretsmanager_secret.benchtracker_key.arn],
+      values(var.extra_secrets),
+    )
   }
 }
 
@@ -82,6 +86,7 @@ resource "aws_ecs_task_definition" "app" {
     ])
     secrets = concat(
       [for name, secret in aws_secretsmanager_secret.app : { name = name, valueFrom = secret.arn }],
+      [{ name = "APPS_BENCHTRACKER_KEY", valueFrom = aws_secretsmanager_secret.benchtracker_key.arn }],
       [for name, arn in var.extra_secrets : { name = name, valueFrom = arn }],
     )
     logConfiguration = {
