@@ -33,10 +33,11 @@ resource "aws_wafv2_web_acl" "app" {
           vendor_name = "AWS"
         }
       }
+      # No samples: they would keep the Authorization header, which holds another app's key.
       visibility_config {
         cloudwatch_metrics_enabled = true
         metric_name                = rule.value
-        sampled_requests_enabled   = true
+        sampled_requests_enabled   = false
       }
     }
   }
@@ -56,13 +57,13 @@ resource "aws_wafv2_web_acl" "app" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "too-many-from-one-address"
-      sampled_requests_enabled   = true
+      sampled_requests_enabled   = false
     }
   }
 
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = local.name
-    sampled_requests_enabled   = true
+    sampled_requests_enabled   = false
   }
 }

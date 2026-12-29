@@ -69,6 +69,12 @@ data "aws_iam_policy_document" "release" {
     actions   = ["iam:PassRole"]
     resources = [aws_iam_role.execution.arn, aws_iam_role.app.arn]
   }
+  # Releasing never needs to read Bench Tracker's key.
+  statement {
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.benchtracker_key.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "release" {
