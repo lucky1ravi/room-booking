@@ -1,16 +1,21 @@
 package com.wissen.product.config;
 
+import com.wissen.product.apps.AppKey;
+import com.wissen.product.apps.AppKeyFilter;
 import com.wissen.product.auth.ActiveAccountFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
@@ -24,6 +29,24 @@ public class SecurityConfig {
     private static final String PAGE_RULES =
             "default-src 'self'; img-src 'self' data:; object-src 'none'; "
                     + "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
+    /**
+     * Calls from other apps. A key counts here and nowhere else, and a session doesn't count, so
+     * there is no session, cookie or anti-forgery token. AppKeyFilter refuses whatever may not pass.
+     */
+    @Bean
+    @Order(1)
+    SecurityFilterChain otherApps(HttpSecurity http, AppKey benchTracker) throws Exception {
+        http
+                .securityMatcher("/api/apps/**")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(cache -> cache.disable())
+                .logout(logout -> logout.disable())
+                .addFilterBefore(new AppKeyFilter(benchTracker), AuthorizationFilter.class)
+                .authorizeHttpRequests(requests -> requests.anyRequest().permitAll());
+        return http.build();
+    }
 
     @Bean
     SecurityFilterChain api(HttpSecurity http, ActiveAccountFilter activeAccount,

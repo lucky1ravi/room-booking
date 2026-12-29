@@ -6,4 +6,18 @@
  * A step that finds nothing within 10 seconds fails the walk. Never use real people or
  * real data.
  */
-export const walks = [];
+export const walks = [
+  {
+    name: "Book a room and be told where the name shows",
+    async run(page) {
+      // Tomorrow, so that there is free time at any hour.
+      await page.getByLabel("Day", { exact: true }).selectOption({ index: 1 });
+      await page.getByRole("button", { name: "Book Neem" }).click();
+      const box = page.getByRole("dialog");
+      await box.getByText("Your name and title also show in Bench Tracker.").waitFor();
+      await box.getByLabel("Title").fill("Design chat");
+      await box.getByRole("button", { name: "Book room" }).click();
+      await page.getByRole("status").filter({ hasText: "Booked Neem" }).waitFor();
+    },
+  },
+];
