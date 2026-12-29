@@ -2,6 +2,7 @@ package com.wissen.product.config;
 
 import com.wissen.product.apps.AppKey;
 import com.wissen.product.apps.AppKeyFilter;
+import com.wissen.product.apps.CallRecord;
 import com.wissen.product.auth.ActiveAccountFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -36,14 +37,15 @@ public class SecurityConfig {
      */
     @Bean
     @Order(1)
-    SecurityFilterChain otherApps(HttpSecurity http, AppKey benchTracker) throws Exception {
+    SecurityFilterChain otherApps(HttpSecurity http, AppKey benchTracker, CallRecord calls)
+            throws Exception {
         http
                 .securityMatcher("/api/apps/**")
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(cache -> cache.disable())
                 .logout(logout -> logout.disable())
-                .addFilterBefore(new AppKeyFilter(benchTracker), AuthorizationFilter.class)
+                .addFilterBefore(new AppKeyFilter(benchTracker, calls), AuthorizationFilter.class)
                 .authorizeHttpRequests(requests -> requests.anyRequest().permitAll());
         return http.build();
     }

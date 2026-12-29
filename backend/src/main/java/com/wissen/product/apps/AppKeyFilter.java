@@ -18,6 +18,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class AppKeyFilter extends OncePerRequestFilter {
 
     private final AppKey benchTracker;
+    private final CallRecord calls;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -27,8 +28,10 @@ public class AppKeyFilter extends OncePerRequestFilter {
         // The status is set, not sent as an error: an error page would go through the sign-in rules.
         if (sent.size() != 1 || !benchTracker.opens(sent.getFirst())) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            calls.addRefusedUnknown();
         } else if (!"GET".equals(request.getMethod()) || !TodaysBookingsController.PATH.equals(path)) {
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            calls.addRefused(CallRecord.BENCH_TRACKER);
         } else {
             chain.doFilter(request, response);
         }

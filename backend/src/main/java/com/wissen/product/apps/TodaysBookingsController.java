@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,16 +37,33 @@ class TodaysBookingsController {
 
     private final JdbcClient database;
     private final Clock clock;
+    private final CallRecord calls;
 
+    /** The list goes out only once its entry in the call record is committed. */
     @GetMapping(PATH)
     ResponseEntity<Today> today() {
         LocalDate day = LocalDate.ofInstant(clock.instant(), OFFICE);
+        List<Booking> bookings;
         try {
-            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Today(bookingsOn(day)));
+            bookings = bookingsOn(day);
         } catch (DataAccessException unreadable) {
             // The error's own text can quote what was read, so it isn't logged.
             log.error("Today's bookings for another app can't be read.");
+            record(CallRecord.Result.FAILED);
             throw new AppException(HttpStatus.INTERNAL_SERVER_ERROR, "Today's bookings can't be read.");
+        }
+        record(CallRecord.Result.ANSWERED);
+        // The type is fixed, so that no Accept header can turn a recorded answer into a refusal.
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_JSON).body(new Today(bookings));
+    }
+
+    private void record(CallRecord.Result result) {
+        try {
+            calls.add(CallRecord.BENCH_TRACKER, result);
+        } catch (DataAccessException unwritable) {
+            log.error("A call from another app can't be recorded.");
+            throw new AppException(HttpStatus.INTERNAL_SERVER_ERROR, "The call can't be recorded.");
         }
     }
 
