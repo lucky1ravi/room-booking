@@ -193,6 +193,7 @@ export function BookingDialog({ rooms, room, day, calendar, firstStart, toCome, 
         <p className="text-sm text-soft">
           At most {longestHours} hours.{!full && ` You have ${toCome} of 3 bookings to come.`} India time (IST).
         </p>
+        <p className="text-sm text-soft">Your name and title also show in Bench Tracker.</p>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={full || book.isPending}>
             Book room
